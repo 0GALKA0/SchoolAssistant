@@ -1,5 +1,6 @@
 package com.schoolassistant
 
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -17,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.time.LocalTime
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -30,7 +32,11 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
     val navy = Color(0xFF101B35)
     val panel = Color(0xFF1C2B49)
     val orange = Color(0xFFFFA044)
-    var schedule by remember { mutableStateOf(ScheduleStore.lessons(activity).joinToString("\n") { it.subject + if (it.room.isBlank()) "" else " / " + it.room }) }
+    var schedule by remember {
+        mutableStateOf(ScheduleStore.lessons(activity).joinToString("\n") {
+            it.subject + if (it.room.isBlank()) "" else " / " + it.room
+        })
+    }
     var bus by remember { mutableStateOf(ScheduleStore.busTime(activity)) }
     var breakfast by remember { mutableStateOf(ScheduleStore.breakfastMinutes(activity).toString()) }
     var homework by remember { mutableStateOf(ScheduleStore.homework(activity)) }
@@ -38,7 +44,8 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
     var photoUri by remember { mutableStateOf<Uri?>(null) }
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         photoUri = uri
-        if (uri != null) notice = "Фото выбрано. Проверь и введи уроки ниже вручную: распознавание русского текста пока не подключено."
+        if (uri != null) notice =
+            "Фото выбрано. Распознавание текста на русском пока не подключено — проверь и внеси уроки ниже."
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -52,24 +59,62 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
             Text("SCHOOL ASSISTANT", color = Color.White, fontSize = 23.sp)
             Text("Школьный помощник", color = Color(0xFFB9C7DF))
             InfoCard("СЕГОДНЯ", ScheduleStore.status(activity))
-            InfoCard("ФОТО РАСПИСАНИЯ", "Выбери фотографию, затем внеси распознанные с неё предметы в список.")
-            Button(onClick = { photoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) { Text("Выбрать фото расписания") }
-            photoUri?.let { Text("Фото выбрано: ${it.lastPathSegment ?: "изображение"}", color = Color(0xFFB9C7DF)) }
+            InfoCard("ФОТО РАСПИСАНИЯ", "Выбери фотографию, затем внеси предметы и кабинеты в список ниже.")
+            Button(onClick = { photoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
+                Text("Выбрать фото расписания")
+            }
+            photoUri?.let { Text("Фото выбрано", color = Color(0xFFB9C7DF)) }
 
             SectionTitle("УРОКИ ПО ПОРЯДКУ")
             OutlinedTextField(
                 value = schedule, onValueChange = { schedule = it },
                 modifier = Modifier.fillMaxWidth(), minLines = 4,
                 label = { Text("Один урок на строку") },
-                supportingText = { Text("Можно указать кабинет через /, например: Математика / 205") }
+                supportingText = { Text("Кабинет указывай через /, например: Математика / 205") }
             )
-            SectionTitle("АВТОБУС")
-            OutlinedTextField(value = bus, onValueChange = { bus = it }, label = { Text("Время автобуса, ЧЧ:ММ") }, modifier = Modifier.fillMaxWidth())
+
+            SectionTitle("АВТОБУС · ИСТРА")
+            InfoCard(
+                "МАРШРУТ ${ScheduleStore.BUS_ROUTE}",
+                "${ScheduleStore.BUS_FROM} → ${ScheduleStore.BUS_TO}\nБлижайший автобус: ${ScheduleStore.nextBus(activity)?.departure ?: "после 08:30 рейсы здесь скрыты"}"
+            )
+            Text(
+                "Время из опубликованного расписания: ${ScheduleStore.busTimetableText()}",
+                color = Color(0xFFB9C7DF), fontSize = 12.sp
+            )
+            Button(
+                onClick = {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ScheduleStore.BUS_URL)))
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Открыть актуальное расписание") }
+            OutlinedTextField(
+                value = bus, onValueChange = { bus = it },
+                label = { Text("Своё время вместо расписания (необязательно, ЧЧ:ММ)") },
+                modifier = Modifier.fillMaxWidth()
+            )
+            Text(
+                "Автоматического доступа к данным перевозчика у приложения пока нет. Кнопка открывает актуальную страницу остановки «Почта».",
+                color = Color(0xFFFFC58A), fontSize = 12.sp
+            )
+
             SectionTitle("ЗАВТРАК ПОСЛЕ 2-ГО УРОКА")
-            OutlinedTextField(value = breakfast, onValueChange = { breakfast = it.filter(Char::isDigit).take(2) }, label = { Text("Длительность в минутах (по умолчанию 10)") }, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = breakfast,
+                onValueChange = { breakfast = it.filter(Char::isDigit).take(2) },
+                label = { Text("Длительность в минутах (можно изменить)") },
+                modifier = Modifier.fillMaxWidth()
+            )
             SectionTitle("ДОМАШНИЕ ЗАДАНИЯ")
-            OutlinedTextField(value = homework, onValueChange = { homework = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Временно можно записывать вручную") })
-            Text("МЭШ пока не подключена. Пароль от МЭШ здесь не вводи.", color = Color(0xFFFFC58A), fontSize = 12.sp)
+            OutlinedTextField(
+                value = homework, onValueChange = { homework = it },
+                modifier = Modifier.fillMaxWidth(), minLines = 3,
+                label = { Text("Домашние задания") }
+            )
+            Text(
+                "МЭШ пока не подключена. Не вводи здесь пароль от МЭШ — подключение нужно сделать отдельно и безопасно.",
+                color = Color(0xFFFFC58A), fontSize = 12.sp
+            )
             Button(
                 onClick = {
                     val lessons = schedule.lines().mapNotNull { line ->
@@ -81,14 +126,18 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                     }
                     ScheduleStore.saveLessons(activity, lessons)
                     if (bus.matches(Regex("\\d{2}:\\d{2}"))) ScheduleStore.setBusTime(activity, bus)
+                    else if (bus.isBlank()) ScheduleStore.setBusTime(activity, "")
                     breakfast.toIntOrNull()?.let { ScheduleStore.setBreakfastMinutes(activity, it) }
                     ScheduleStore.setHomework(activity, homework)
-                    notice = "Сохранено! Добавь виджет на главный экран телефона."
+                    notice = "Сохранено! Виджет обновлён."
                 },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Сохранить настройки") }
             Text(notice, color = orange, fontSize = 13.sp)
-            Text("Расписание: урок 45 минут; перемены 10 минут; после 4-го урока 15 минут. Первый урок — 08:30.", color = Color(0xFFB9C7DF), fontSize = 12.sp)
+            Text(
+                "Первый урок — 08:30. Уроки по 45 минут; обычные перемены — 10 минут; после 2-го урока — завтрак; после 4-го — обед и 15 минут.",
+                color = Color(0xFFB9C7DF), fontSize = 12.sp
+            )
         }
     }
 }
