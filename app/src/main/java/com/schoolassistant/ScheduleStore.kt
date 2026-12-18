@@ -3,6 +3,7 @@ package com.schoolassistant
 import android.content.Context
 import java.time.Duration
 import java.time.LocalTime
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 data class Lesson(val subject: String, val room: String = "")
@@ -25,6 +26,7 @@ object ScheduleStore {
     private const val KEY_BUS = "bus_time"
     private const val KEY_BREAKFAST = "breakfast_minutes"
     private const val KEY_HOMEWORK = "homework"
+    private const val KEY_HOMEWORK_DATE_PREFIX = "homework_date_"
     private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
     const val BUS_URL = "https://rasp.yandex.ru/station/9743168/"
@@ -65,11 +67,19 @@ object ScheduleStore {
         WidgetUpdater.update(context)
     }
 
-    fun homework(context: Context) =
-        context.getSharedPreferences(PREFS, 0).getString(KEY_HOMEWORK, "") ?: ""
+    fun homework(context: Context, date: LocalDate = LocalDate.now()): String {
+        val prefs = context.getSharedPreferences(PREFS, 0)
+        return prefs.getString(KEY_HOMEWORK_DATE_PREFIX + date.toString(), null)
+            ?: if (date == LocalDate.now()) prefs.getString(KEY_HOMEWORK, "").orEmpty() else ""
+    }
 
-    fun setHomework(context: Context, value: String) {
-        context.getSharedPreferences(PREFS, 0).edit().putString(KEY_HOMEWORK, value).apply()
+    fun setHomework(context: Context, value: String, date: LocalDate = LocalDate.now()) {
+        context.getSharedPreferences(PREFS, 0).edit()
+            .putString(KEY_HOMEWORK_DATE_PREFIX + date.toString(), value)
+            .apply()
+        if (date == LocalDate.now()) {
+            context.getSharedPreferences(PREFS, 0).edit().putString(KEY_HOMEWORK, value).apply()
+        }
         WidgetUpdater.update(context)
     }
 
