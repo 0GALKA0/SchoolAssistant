@@ -80,22 +80,16 @@ object ScheduleStore {
         WidgetUpdater.update(context)
     }
 
-    fun nextBus(now: LocalTime = LocalTime.now()): BusInfo? {
-        if (!now.isBefore(LocalTime.of(8, 30))) return null
-        val manual = runCatching { LocalTime.parse(busTimeCache, clockFormat) }.getOrNull()
-        val next = manual?.takeIf { it.isAfter(now) }
-            ?: busDepartures.firstOrNull { it.isAfter(now) }
-            ?: return null
-        val source = if (manual != null && next == manual) "время задано вручную" else "расписание маршрута №3"
-        return BusInfo(BUS_ROUTE, next.format(clockFormat), source)
-    }
-
-    // Used only by the widget's UI-free helper; manual override is read in nextBus(context).
-    private var busTimeCache: String = ""
-
     fun nextBus(context: Context, now: LocalTime = LocalTime.now()): BusInfo? {
-        busTimeCache = busTime(context)
-        return nextBus(now)
+        val schoolStart = LocalTime.of(8, 30)
+        if (!now.isBefore(schoolStart)) return null
+        val manual = runCatching {
+            LocalTime.parse(busTime(context), clockFormat)
+        }.getOrNull()?.takeIf { it.isBefore(schoolStart) && it.isAfter(now) }
+        val next = manual ?: busDepartures.firstOrNull { it.isBefore(schoolStart) && it.isAfter(now) }
+            ?: return null
+        val source = if (manual != null) "время задано вручную" else "расписание маршрута №3"
+        return BusInfo(BUS_ROUTE, next.format(clockFormat), source)
     }
 
     fun busTimetableText() = busDepartures.joinToString(" · ") { it.format(clockFormat) }
