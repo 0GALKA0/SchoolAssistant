@@ -195,7 +195,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                 onClick = { meshLogin.launch(Intent(activity, MeshLoginActivity::class.java)) },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text(if (meshConnected) "Переподключить МЭШ" else "Подключить МЭШ через Mos ID") }
+            ) { Text(if (meshConnected) "Переподключить МЭШ" else "Войти через Госуслуги") }
             Button(
                 onClick = {
                     scope.launch {
