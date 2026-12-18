@@ -32,13 +32,6 @@ object ScheduleStore {
     const val BUS_FROM = "Почта, Истра"
     const val BUS_TO = "Автостанция Истра"
 
-    // Опубликованные отправления с остановки «Почта» по кольцевому маршруту №3.
-    // Перед поездкой сверяйся с актуальным расписанием по ссылке выше.
-    private val busDepartures = listOf(
-        "06:56", "07:33", "08:11", "09:02", "09:53", "11:19", "11:59",
-        "12:47", "13:19", "14:19", "15:36", "16:52", "17:34", "18:41",
-        "19:16", "20:10"
-    ).map { LocalTime.parse(it) }
 
     fun saveLessons(context: Context, lessons: List<Lesson>) {
         context.getSharedPreferences(PREFS, 0).edit()
@@ -80,19 +73,12 @@ object ScheduleStore {
         WidgetUpdater.update(context)
     }
 
-    fun nextBus(context: Context, now: LocalTime = LocalTime.now()): BusInfo? {
-        val schoolStart = LocalTime.of(8, 30)
-        if (!now.isBefore(schoolStart)) return null
-        val manual = runCatching {
-            LocalTime.parse(busTime(context), clockFormat)
-        }.getOrNull()?.takeIf { it.isBefore(schoolStart) && it.isAfter(now) }
-        val next = manual ?: busDepartures.firstOrNull { it.isBefore(schoolStart) && it.isAfter(now) }
-            ?: return null
-        val source = if (manual != null) "время задано вручную" else "расписание маршрута №3"
-        return BusInfo(BUS_ROUTE, next.format(clockFormat), source)
-    }
+    fun nextBus(context: Context, now: LocalTime = LocalTime.now()): BusInfo? =
+        BusScheduleRepository.next(context, now)
 
-    fun busTimetableText() = busDepartures.joinToString(" · ") { it.format(clockFormat) }
+    fun busTimetableText(context: Context) = BusScheduleRepository.timetable(context)
+
+    fun busScheduleUpdated(context: Context) = BusScheduleRepository.updated(context)
 
     fun widgetSchedule(context: Context, now: LocalTime = LocalTime.now()): WidgetSchedule {
         val ls = lessons(context)
