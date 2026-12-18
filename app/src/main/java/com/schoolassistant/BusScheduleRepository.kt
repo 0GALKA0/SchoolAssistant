@@ -10,11 +10,13 @@ import java.time.format.DateTimeFormatter
 
 object BusScheduleRepository {
     private const val PREFS = "bus_schedule_cache"
-    private const val KEY_TIMES = "route3_times"
-    private const val KEY_DATE = "route3_date"
-    private const val KEY_UPDATED = "route3_updated"
+    private const val KEY_TIMES = "route_departures"
+    private const val KEY_DATE = "route_date"
+    private const val KEY_UPDATED = "route_updated"
     const val URL = "https://rasp.yandex.ru/station/9743168/"
     private val format = DateTimeFormatter.ofPattern("HH:mm")
+    private val timePattern = Regex("""(?<!\d)(?:[01]\d|2[0-3]):[0-5]\d(?!\d)""")
+    private val routePattern = Regex("""№\s*(\d+[а-яА-Яa-zA-Z]?)""")
 
     suspend fun refresh(context: Context): Int = withContext(Dispatchers.IO) {
         val page = Jsoup.connect(URL)
@@ -22,39 +24,58 @@ object BusScheduleRepository {
             .timeout(18000)
             .get()
         val text = page.text()
-        val marker = Regex(
-            """№\s*3\s+Истра\s*\(Автостанция Истра\)\s*/\s*кольцевой""",
-            RegexOption.IGNORE_CASE
-        ).find(text) ?: error("На странице остановки не найдено расписание кольцевого маршрута №3")
-        val start = marker.range.last + 1
-        val nextRoute = Regex("""№\s*\d+""").find(text, start)?.range?.first ?: text.length
-        val section = text.substring(start, nextRoute)
-        val times = Regex("""(?<!\d)(?:[01]\d|2[0-3]):[0-5]\d(?!\d)""")
-            .findAll(section).map { it.value }.distinct().toList()
-        check(times.isNotEmpty()) { "Не удалось прочитать время отправлений маршрута №3" }
+        val routeMatches = routePattern.findAll(text).toList()
+        val departures = mutableListOf<Pair<String, String>>()
 
+        routeMatches.forEachIndexed { index, routeMatch ->
+            val start = routeMatch.range.last + 1
+            val end = routeMatches.getOrNull(index + 1)?.range?.first ?: text.length
+            val segment = text.substring(start, end)
+            val heading = segment.substringBefore(timePattern.find(segment)?.value ?: "\u0000")
+            if (!heading.contains("Автостанция Истра", ignoreCase = true)) return@forEachIndexed
+
+            val route = routeMatch.groupValues[1]
+            timePattern.findAll(segment).forEach { time ->
+                departures.add(route to time.value)
+            }
+        }
+
+        val unique = departures.distinct().sortedBy { LocalTime.parse(it.second, format) }
+        check(unique.isNotEmpty()) {
+            "На остановке «Почта» не найдены отправления в сторону Автостанции Истра"
+        }
+
+        val packed = unique.joinToString(";") { "${it.first}|${it.second}" }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(KEY_TIMES, times.joinToString("|"))
+            .putString(KEY_TIMES, packed)
             .putString(KEY_DATE, LocalDate.now().toString())
             .putLong(KEY_UPDATED, System.currentTimeMillis())
             .apply()
-        times.size
+        unique.size
     }
 
     fun next(context: Context, now: LocalTime = LocalTime.now()): BusInfo? {
         if (!now.isBefore(LocalTime.of(8, 30))) return null
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val times = prefs.getString(KEY_TIMES, "").orEmpty().split("|")
-            .mapNotNull { runCatching { LocalTime.parse(it, format) }.getOrNull() }
-        val departure = times.firstOrNull { it.isAfter(now) && it.isBefore(LocalTime.of(8, 30)) }
+        val departures = readDepartures(context)
+        val next = departures
+            .filter { it.second.isAfter(now) && it.second.isBefore(LocalTime.of(8, 30)) }
+            .minByOrNull { it.second }
             ?: return null
-        return BusInfo("№ 3", departure.format(format), "Яндекс Расписания")
+        return BusInfo("№ ${next.first}", next.second.format(format), "Яндекс Расписания")
     }
 
     fun timetable(context: Context): String =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .getString(KEY_TIMES, "").orEmpty().split("|").filter { it.isNotBlank() }
-            .joinToString(" · ")
+        readDepartures(context).joinToString(" · ") { "№${it.first} ${it.second.format(format)}" }
+
+    private fun readDepartures(context: Context): List<Pair<String, LocalTime>> {
+        val packed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_TIMES, "").orEmpty()
+        return packed.split(";").mapNotNull { item ->
+            val parts = item.split("|", limit = 2)
+            if (parts.size != 2) null
+            else runCatching { parts[0] to LocalTime.parse(parts[1], format) }.getOrNull()
+        }
+    }
 
     fun updated(context: Context): String {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
