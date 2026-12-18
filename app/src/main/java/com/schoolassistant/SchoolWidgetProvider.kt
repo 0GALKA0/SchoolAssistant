@@ -59,15 +59,17 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_next_time, schedule.nextTime)
 
                 val bus = ScheduleStore.nextBus(context)
-                if (bus != null) {
+                val beforeSchool = LocalTime.now().isBefore(LocalTime.of(8, 30))
+                if (beforeSchool) {
                     views.setViewVisibility(R.id.widget_bus, android.view.View.VISIBLE)
                     views.setTextViewText(
                         R.id.widget_bus,
-                        "АВТОБУС ${bus.route} · ${bus.departure} · Почта → Автостанция"
+                        if (bus != null) "АВТОБУС ${bus.route} · ${bus.departure} · Почта → Автостанция"
+                        else "АВТОБУС №3 · Почта → Автостанция · обнови расписание"
                     )
                     val busIntent = PendingIntent.getActivity(
                         context, 73,
-                        Intent(Intent.ACTION_VIEW, Uri.parse(ScheduleStore.BUS_URL)),
+                        Intent(Intent.ACTION_VIEW, Uri.parse(BusScheduleRepository.URL)),
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
                     views.setOnClickPendingIntent(R.id.widget_bus, busIntent)
