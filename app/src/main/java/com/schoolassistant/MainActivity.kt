@@ -148,7 +148,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
 
             SectionTitle("АВТОБУС · ИСТРА")
             InfoCard(
-                "МАРШРУТ № 3",
+                "АВТОБУСЫ ДО АВТОСТАНЦИИ",
                 "Почта, Истра → Автостанция Истра\nБлижайший рейс до 08:30: ${ScheduleStore.nextBus(activity)?.departure ?: "нет данных / рейсов до начала уроков"}"
             )
             Text("Отправления: ${ScheduleStore.busTimetableText(activity).ifBlank { "ещё не загружены" }}", color = Color(0xFFB9C7DF), fontSize = 12.sp)
