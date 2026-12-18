@@ -1,6 +1,7 @@
 package com.schoolassistant
 
-import android.app.Activity\nimport android.content.Intent
+import android.app.Activity
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -94,7 +95,8 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
         }
     }
 
-    LaunchedEffect(Unit) {\n        SchoolDataWorker.schedule(activity)
+    LaunchedEffect(Unit) {
+        SchoolDataWorker.schedule(activity)
         try {
             val count = BusScheduleRepository.refresh(activity)
             busStatus = "${ScheduleStore.busScheduleUpdated(activity)} · рейсов: $count"
