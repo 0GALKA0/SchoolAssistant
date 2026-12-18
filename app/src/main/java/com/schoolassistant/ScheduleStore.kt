@@ -1,10 +1,21 @@
 package com.schoolassistant
 
 import android.content.Context
+import java.time.Duration
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
 data class Lesson(val subject: String, val room: String = "")
+data class WidgetSchedule(
+    val heading: String,
+    val subject: String,
+    val room: String,
+    val timer: String,
+    val nextSubject: String,
+    val nextRoom: String,
+    val nextTime: String,
+    val footer: String
+)
 
 object ScheduleStore {
     private const val PREFS = "school_assistant"
@@ -12,6 +23,7 @@ object ScheduleStore {
     private const val KEY_BUS = "bus_time"
     private const val KEY_BREAKFAST = "breakfast_minutes"
     private const val KEY_HOMEWORK = "homework"
+    private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
     fun saveLessons(context: Context, lessons: List<Lesson>) {
         context.getSharedPreferences(PREFS, 0).edit()
@@ -45,29 +57,84 @@ object ScheduleStore {
         WidgetUpdater.update(context)
     }
 
-    fun status(context: Context, now: LocalTime = LocalTime.now()): String {
+    fun widgetSchedule(context: Context, now: LocalTime = LocalTime.now()): WidgetSchedule {
         val ls = lessons(context)
-        if (ls.isEmpty()) return "Добавь расписание в приложении"
+        if (ls.isEmpty()) return WidgetSchedule(
+            "РАСПИСАНИЕ", "Добавь уроки", "", "—", "Пока пусто", "", "—", "Открой приложение"
+        )
+
+        val starts = mutableListOf<LocalTime>()
         var start = LocalTime.of(8, 30)
-        for (i in ls.indices) {
+        ls.indices.forEach { i ->
+            starts.add(start)
             val end = start.plusMinutes(45)
-            if (!now.isBefore(start) && now.isBefore(end))
-                return "Урок ${i + 1}: ${ls[i].subject}\nДо конца: ${java.time.Duration.between(now, end).toMinutes()} мин."
-            if (now.isBefore(start)) return "До урока ${i + 1}: ${java.time.Duration.between(now, start).toMinutes()} мин."
             if (i < ls.lastIndex) {
-                val breakMinutes = when (i) {
+                val pause = when (i) {
                     1 -> breakfastMinutes(context)
                     3 -> 15
                     else -> 10
                 }
-                val next = end.plusMinutes(breakMinutes.toLong())
-                if (now.isBefore(next)) {
-                    val label = if (i == 1) "Завтрак" else if (i == 3) "Обед / перемена" else "Перемена"
-                    return "$label\nДо следующего урока: ${java.time.Duration.between(now, next).toMinutes()} мин."
-                }
-                start = next
+                start = end.plusMinutes(pause.toLong())
             }
         }
-        return "Уроки на сегодня закончились"
+
+        fun roomText(lesson: Lesson) = if (lesson.room.isBlank()) "Кабинет не указан" else "Каб. ${lesson.room}"
+        fun remaining(until: LocalTime) = Duration.between(now, until).toMinutes().coerceAtLeast(0)
+
+        val currentIndex = ls.indices.firstOrNull { i ->
+            !now.isBefore(starts[i]) && now.isBefore(starts[i].plusMinutes(45))
+        }
+        if (currentIndex != null) {
+            val lesson = ls[currentIndex]
+            val nextIndex = currentIndex + 1
+            return WidgetSchedule(
+                "СЕЙЧАС · УРОК ${currentIndex + 1}",
+                lesson.subject,
+                roomText(lesson),
+                "${remaining(starts[currentIndex].plusMinutes(45))} мин",
+                ls.getOrNull(nextIndex)?.subject ?: "Занятия закончились",
+                ls.getOrNull(nextIndex)?.let(::roomText) ?: "",
+                starts.getOrNull(nextIndex)?.format(clockFormat) ?: "—",
+                "Идёт урок"
+            )
+        }
+
+        val nextIndex = ls.indices.firstOrNull { now.isBefore(starts[it]) }
+        if (nextIndex != null) {
+            val previousIndex = nextIndex - 1
+            val breakLabel = when (previousIndex) {
+                1 -> "ЗАВТРАК"
+                3 -> "ОБЕД · ПЕРЕМЕНА"
+                -1 -> "ДО НАЧАЛА УРОКОВ"
+                else -> "ПЕРЕМЕНА"
+            }
+            val next = ls[nextIndex]
+            return WidgetSchedule(
+                breakLabel,
+                "До следующего урока",
+                "",
+                "${remaining(starts[nextIndex])} мин",
+                next.subject,
+                roomText(next),
+                starts[nextIndex].format(clockFormat),
+                if (previousIndex == 1) "После 2-го урока" else if (previousIndex == 3) "После 4-го урока" else "Следующее занятие"
+            )
+        }
+
+        return WidgetSchedule(
+            "НА СЕГОДНЯ ВСЁ",
+            "Уроки закончились",
+            "",
+            "✓",
+            "До завтра",
+            "",
+            "08:30",
+            "Хорошего дня!"
+        )
+    }
+
+    fun status(context: Context, now: LocalTime = LocalTime.now()): String {
+        val s = widgetSchedule(context, now)
+        return "${s.heading}\n${s.subject}\n${s.timer}"
     }
 }
