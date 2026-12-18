@@ -16,12 +16,12 @@ object TokenVault {
     private const val PREFS = "mesh_secure_storage"
     private const val VALUE = "encrypted_tokens"
 
-    data class Tokens(val access: String, val refresh: String)
+    data class Tokens(val access: String, val refresh: String = "")
 
     fun hasTokens(context: Context): Boolean = read(context) != null
 
-    fun save(context: Context, access: String, refresh: String) {
-        require(access.isNotBlank() && refresh.isNotBlank())
+    fun save(context: Context, access: String, refresh: String = "") {
+        require(access.isNotBlank())
         val plain = JSONObject().put("access", access).put("refresh", refresh).toString()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
@@ -33,17 +33,16 @@ object TokenVault {
     }
 
     fun read(context: Context): Tokens? = runCatching {
-        val packed = Base64.decode(
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(VALUE, null),
-            Base64.NO_WRAP
-        )
+        val encoded = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(VALUE, null)
+            ?: return@runCatching null
+        val packed = Base64.decode(encoded, Base64.NO_WRAP)
         require(packed.size > 12)
         val iv = packed.copyOfRange(0, 12)
         val encrypted = packed.copyOfRange(12, packed.size)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
         val json = JSONObject(String(cipher.doFinal(encrypted), Charsets.UTF_8))
-        Tokens(json.getString("access"), json.getString("refresh"))
+        Tokens(json.getString("access"), json.optString("refresh"))
     }.getOrNull()
 
     fun clear(context: Context) {
