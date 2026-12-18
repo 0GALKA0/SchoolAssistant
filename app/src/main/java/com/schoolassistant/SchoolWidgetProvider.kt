@@ -4,8 +4,10 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import android.widget.RemoteViews
 import java.time.LocalTime
@@ -35,7 +37,7 @@ class SchoolWidgetProvider : AppWidgetProvider() {
             updateAll(
                 context,
                 manager,
-                manager.getAppWidgetIds(android.content.ComponentName(context, SchoolWidgetProvider::class.java))
+                manager.getAppWidgetIds(ComponentName(context, SchoolWidgetProvider::class.java))
             )
         }
     }
@@ -56,14 +58,25 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_next_room, schedule.nextRoom)
                 views.setTextViewText(R.id.widget_next_time, schedule.nextTime)
 
-                val now = LocalTime.now()
-                val bus = runCatching { LocalTime.parse(ScheduleStore.busTime(context)) }.getOrNull()
-                val busText = if (bus != null && now.isBefore(LocalTime.of(8, 30))) {
-                    "АВТОБУС · ${bus.format(DateTimeFormatter.ofPattern("HH:mm"))}"
-                } else ""
+                val bus = ScheduleStore.nextBus(context)
+                if (bus != null) {
+                    views.setViewVisibility(R.id.widget_bus, android.view.View.VISIBLE)
+                    views.setTextViewText(
+                        R.id.widget_bus,
+                        "АВТОБУС ${bus.route} · ${bus.departure} · Почта → Автостанция"
+                    )
+                    val busIntent = PendingIntent.getActivity(
+                        context, 73,
+                        Intent(Intent.ACTION_VIEW, Uri.parse(ScheduleStore.BUS_URL)),
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                    )
+                    views.setOnClickPendingIntent(R.id.widget_bus, busIntent)
+                } else {
+                    views.setViewVisibility(R.id.widget_bus, android.view.View.GONE)
+                }
+
                 val homework = ScheduleStore.homework(context).ifBlank { "пока не добавлено" }
-                val footerText = if (busText.isNotBlank()) "$busText  •  ДЗ: $homework" else "ДЗ · $homework"
-                views.setTextViewText(R.id.widget_homework, footerText.take(90))
+                views.setTextViewText(R.id.widget_homework, "ДЗ · $homework".take(90))
 
                 val open = PendingIntent.getActivity(
                     context, 72, Intent(context, MainActivity::class.java),
