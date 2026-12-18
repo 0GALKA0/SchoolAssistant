@@ -1,6 +1,6 @@
 package com.schoolassistant
 
-import android.content.Intent
+import android.app.Activity\nimport android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -76,7 +76,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
     }
 
     val meshLogin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        meshConnected = result.resultCode == RESULT_OK || TokenVault.hasTokens(activity)
+        meshConnected = result.resultCode == Activity.RESULT_OK || TokenVault.hasTokens(activity)
         meshStatus = if (meshConnected) "МЭШ подключена" else "Вход не завершён"
         if (meshConnected) {
             scope.launch {
