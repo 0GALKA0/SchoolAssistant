@@ -38,7 +38,7 @@ object ScheduleStore {
         "06:56", "07:33", "08:11", "09:02", "09:53", "11:19", "11:59",
         "12:47", "13:19", "14:19", "15:36", "16:52", "17:34", "18:41",
         "19:16", "20:10"
-    ).map(LocalTime::parse)
+    ).map { LocalTime.parse(it) }
 
     fun saveLessons(context: Context, lessons: List<Lesson>) {
         context.getSharedPreferences(PREFS, 0).edit()
