@@ -46,11 +46,11 @@ object OcrReader {
             }
             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
             api.setImage(bitmap)
-            val fullText = api.getUTF8Text()?.trim().orEmpty()
             val classColumn = extractClassColumn(api.getTSVText(0).orEmpty(), "9д")
-            (classColumn.ifBlank { fullText }).also {
-                if (it.isBlank()) error("На фотографии не удалось распознать текст")
+            if (classColumn.isBlank()) {
+                error("Не удалось найти столбец 9Д. Проверь, чтобы заголовок класса был чётко виден на фото.")
             }
+            classColumn
         } finally {
             api.recycle()
             bitmap.recycle()
