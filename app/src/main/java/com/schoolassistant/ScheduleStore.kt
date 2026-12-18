@@ -17,6 +17,8 @@ data class WidgetSchedule(
     val footer: String
 )
 
+data class BusInfo(val route: String, val departure: String, val note: String)
+
 object ScheduleStore {
     private const val PREFS = "school_assistant"
     private const val KEY_LESSONS = "lessons"
@@ -25,42 +27,84 @@ object ScheduleStore {
     private const val KEY_HOMEWORK = "homework"
     private val clockFormat = DateTimeFormatter.ofPattern("HH:mm")
 
+    const val BUS_URL = "https://rasp.yandex.ru/station/9743168/"
+    const val BUS_ROUTE = "№ 3"
+    const val BUS_FROM = "Почта, Истра"
+    const val BUS_TO = "Автостанция Истра"
+
+    // Опубликованные отправления с остановки «Почта» по кольцевому маршруту №3.
+    // Перед поездкой сверяйся с актуальным расписанием по ссылке выше.
+    private val busDepartures = listOf(
+        "06:56", "07:33", "08:11", "09:02", "09:53", "11:19", "11:59",
+        "12:47", "13:19", "14:19", "15:36", "16:52", "17:34", "18:41",
+        "19:16", "20:10"
+    ).map(LocalTime::parse)
+
     fun saveLessons(context: Context, lessons: List<Lesson>) {
         context.getSharedPreferences(PREFS, 0).edit()
-            .putString(KEY_LESSONS, lessons.joinToString("\n") { it.subject.replace("|", " ") + "|" + it.room.replace("|", " ") })
-            .apply()
+            .putString(KEY_LESSONS, lessons.joinToString("\n") {
+                it.subject.replace("|", " ") + "|" + it.room.replace("|", " ")
+            }).apply()
         WidgetUpdater.update(context)
     }
 
     fun lessons(context: Context): List<Lesson> =
-        context.getSharedPreferences(PREFS, 0).getString(KEY_LESSONS, "")!!
+        context.getSharedPreferences(PREFS, 0).getString(KEY_LESSONS, "").orEmpty()
             .lines().filter { it.isNotBlank() }.map {
                 val p = it.split("|", limit = 2)
                 Lesson(p[0], p.getOrElse(1) { "" })
             }
 
-    fun busTime(context: Context) = context.getSharedPreferences(PREFS, 0).getString(KEY_BUS, "07:45") ?: "07:45"
+    fun busTime(context: Context) =
+        context.getSharedPreferences(PREFS, 0).getString(KEY_BUS, "") ?: ""
+
     fun setBusTime(context: Context, value: String) {
         context.getSharedPreferences(PREFS, 0).edit().putString(KEY_BUS, value).apply()
         WidgetUpdater.update(context)
     }
 
-    fun breakfastMinutes(context: Context) = context.getSharedPreferences(PREFS, 0).getInt(KEY_BREAKFAST, 10)
+    fun breakfastMinutes(context: Context) =
+        context.getSharedPreferences(PREFS, 0).getInt(KEY_BREAKFAST, 10)
+
     fun setBreakfastMinutes(context: Context, value: Int) {
-        context.getSharedPreferences(PREFS, 0).edit().putInt(KEY_BREAKFAST, value.coerceIn(5, 60)).apply()
+        context.getSharedPreferences(PREFS, 0).edit()
+            .putInt(KEY_BREAKFAST, value.coerceIn(5, 60)).apply()
         WidgetUpdater.update(context)
     }
 
-    fun homework(context: Context) = context.getSharedPreferences(PREFS, 0).getString(KEY_HOMEWORK, "") ?: ""
+    fun homework(context: Context) =
+        context.getSharedPreferences(PREFS, 0).getString(KEY_HOMEWORK, "") ?: ""
+
     fun setHomework(context: Context, value: String) {
         context.getSharedPreferences(PREFS, 0).edit().putString(KEY_HOMEWORK, value).apply()
         WidgetUpdater.update(context)
     }
 
+    fun nextBus(now: LocalTime = LocalTime.now()): BusInfo? {
+        if (!now.isBefore(LocalTime.of(8, 30))) return null
+        val manual = runCatching { LocalTime.parse(busTimeCache, clockFormat) }.getOrNull()
+        val next = manual?.takeIf { it.isAfter(now) }
+            ?: busDepartures.firstOrNull { it.isAfter(now) }
+            ?: return null
+        val source = if (manual != null && next == manual) "время задано вручную" else "расписание маршрута №3"
+        return BusInfo(BUS_ROUTE, next.format(clockFormat), source)
+    }
+
+    // Used only by the widget's UI-free helper; manual override is read in nextBus(context).
+    private var busTimeCache: String = ""
+
+    fun nextBus(context: Context, now: LocalTime = LocalTime.now()): BusInfo? {
+        busTimeCache = busTime(context)
+        return nextBus(now)
+    }
+
+    fun busTimetableText() = busDepartures.joinToString(" · ") { it.format(clockFormat) }
+
     fun widgetSchedule(context: Context, now: LocalTime = LocalTime.now()): WidgetSchedule {
         val ls = lessons(context)
         if (ls.isEmpty()) return WidgetSchedule(
-            "РАСПИСАНИЕ", "Добавь уроки", "", "—", "Пока пусто", "", "—", "Открой приложение"
+            "РАСПИСАНИЕ", "Добавь уроки", "", "—", "Пока пусто", "", "—",
+            "Открой приложение и добавь расписание"
         )
 
         val starts = mutableListOf<LocalTime>()
@@ -78,7 +122,8 @@ object ScheduleStore {
             }
         }
 
-        fun roomText(lesson: Lesson) = if (lesson.room.isBlank()) "Кабинет не указан" else "Каб. ${lesson.room}"
+        fun roomText(lesson: Lesson) =
+            if (lesson.room.isBlank()) "Кабинет не указан" else "Каб. ${lesson.room}"
         fun remaining(until: LocalTime) = Duration.between(now, until).toMinutes().coerceAtLeast(0)
 
         val currentIndex = ls.indices.firstOrNull { i ->
@@ -117,19 +162,14 @@ object ScheduleStore {
                 next.subject,
                 roomText(next),
                 starts[nextIndex].format(clockFormat),
-                if (previousIndex == 1) "После 2-го урока" else if (previousIndex == 3) "После 4-го урока" else "Следующее занятие"
+                if (previousIndex == 1) "После 2-го урока"
+                else if (previousIndex == 3) "После 4-го урока" else "Следующее занятие"
             )
         }
 
         return WidgetSchedule(
-            "НА СЕГОДНЯ ВСЁ",
-            "Уроки закончились",
-            "",
-            "✓",
-            "До завтра",
-            "",
-            "08:30",
-            "Хорошего дня!"
+            "НА СЕГОДНЯ ВСЁ", "Уроки закончились", "", "✓",
+            "До завтра", "", "08:30", "Хорошего дня!"
         )
     }
 
