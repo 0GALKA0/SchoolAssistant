@@ -3,12 +3,21 @@ package com.schoolassistant
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.net.Uri
 import com.googlecode.tesseract.android.TessBaseAPI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.jsoup.Jsoup
 import java.io.File
 import java.net.URL
+import kotlin.math.max
 
 object OcrReader {
     private const val RUS_DATA_URL =
@@ -24,9 +33,7 @@ object OcrReader {
             URL(RUS_DATA_URL).openConnection().apply {
                 connectTimeout = 15000
                 readTimeout = 30000
-            }.getInputStream().use { input ->
-                temp.outputStream().use { output -> input.copyTo(output) }
-            }
+            }.getInputStream().use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
             if (temp.length() < 1_000_000L) {
                 temp.delete()
                 error("Не удалось загрузить русский языковой модуль OCR")
@@ -37,129 +44,156 @@ object OcrReader {
             }
         }
 
-        val bitmap = decodeScaled(context, uri)
-            ?: error("Не удалось прочитать фотографию")
+        val source = decodeScaled(context, uri) ?: error("Не удалось прочитать фотографию")
+        val bitmap = prepareForOcr(source)
+        if (bitmap !== source) source.recycle()
         val api = TessBaseAPI()
         try {
-            if (!api.init(root.absolutePath, "rus")) {
-                error("Не удалось запустить распознавание русского текста")
-            }
+            if (!api.init(root.absolutePath, "rus")) error("Не удалось запустить распознавание русского текста")
             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
             api.setImage(bitmap)
-            val classColumn = extractClassColumn(api.getHOCRText(0).orEmpty(), "9д")
-            if (classColumn.isBlank()) {
-                error("Не удалось найти столбец 9Д. Проверь, чтобы заголовок класса был чётко виден на фото.")
+            val hocr = api.getHOCRText(0).orEmpty()
+            val column = extractClassColumn(hocr, "9д")
+            if (column.isBlank()) {
+                val plain = api.getUTF8Text().orEmpty()
+                error(if (plain.isBlank()) "Текст на фотографии не распознан. Сними расписание прямо сверху, без бликов." else
+                    "Не найден заголовок 9Д. Убедись, что на фото видна верхняя строка с названиями всех классов.")
             }
-            classColumn
+            column
         } finally {
             api.recycle()
             bitmap.recycle()
         }
     }
 
-    private data class OcrWord(
-        val line: Int,
-        val left: Int,
-        val top: Int,
-        val width: Int,
-        val text: String
-    ) {
-        val centerX: Int get() = left + width / 2
+    private data class Word(val left: Int, val top: Int, val right: Int, val bottom: Int, val text: String) {
+        val centerX get() = (left + right) / 2
+        val centerY get() = (top + bottom) / 2
+        val height get() = bottom - top
     }
 
+    private fun normalize(value: String) =
+        value.lowercase().replace('ё', 'е').replace(Regex("[^0-9а-я]"), "")
+
     private fun extractClassColumn(hocr: String, target: String): String {
-        val wordRegex = Regex(
-            """<span[^>]*class=['"][^'"]*ocrx_word[^'"]*['"][^>]*title=['"][^'"]*bbox\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)[^'"]*['"][^>]*>(.*?)</span>""",
-            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
-        )
-        val words = wordRegex.findAll(hocr).mapNotNull { match ->
-            val p = match.groupValues
-            val rawText = p[5].replace(Regex("<[^>]+>"), "")
-                .replace("&amp;", "&").replace("&quot;", "\"")
-                .replace("&#39;", "'").replace("&nbsp;", " ").trim()
-            if (rawText.isBlank()) return@mapNotNull null
-            val top = p[2].toIntOrNull() ?: return@mapNotNull null
-            OcrWord(
-                line = 0,
-                left = p[1].toIntOrNull() ?: return@mapNotNull null,
-                top = top,
-                width = (p[3].toIntOrNull() ?: return@mapNotNull null) - (p[1].toIntOrNull() ?: return@mapNotNull null),
-                text = rawText
-            )
-        }.toList()
-        if (words.isEmpty()) return ""
-        var lineId = -1
-        var lastTop = Int.MIN_VALUE
-        val groupedWords = words.sortedBy { it.top }.map { word ->
-            if (lastTop == Int.MIN_VALUE || word.top - lastTop > 18) lineId++
-            lastTop = maxOf(lastTop, word.top)
-            word.copy(line = lineId)
+        if (hocr.isBlank()) return ""
+        val document = Jsoup.parse(hocr)
+        val words = document.select("span.ocrx_word").mapNotNull { element ->
+            val title = element.attr("title")
+            val match = Regex("""bbox\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)""").find(title)
+                ?: return@mapNotNull null
+            val nums = match.groupValues.drop(1).mapNotNull(String::toIntOrNull)
+            if (nums.size != 4) return@mapNotNull null
+            val text = element.text().trim()
+            if (text.isBlank()) return@mapNotNull null
+            Word(nums[0], nums[1], nums[2], nums[3], text)
         }
+        if (words.isEmpty()) return ""
 
-        val byLine = groupedWords.groupBy { it.line }
-        var targetLine = -1
+        // hOCR coordinates are in image pixels. Group by actual vertical overlap,
+        // not by a fixed 18px threshold (which breaks on high-resolution photos).
+        val lines = mutableListOf<MutableList<Word>>()
+        words.sortedBy { it.centerY }.forEach { word ->
+            val line = lines.minByOrNull { group ->
+                val medianY = group.map { it.centerY }.sorted()[group.size / 2]
+                kotlin.math.abs(medianY - word.centerY)
+            }
+            if (line != null) {
+                val medianY = line.map { it.centerY }.sorted()[line.size / 2]
+                val tolerance = max(12, max(word.height, line.maxOf { it.height }) * 0.7).toInt()
+                if (kotlin.math.abs(medianY - word.centerY) <= tolerance) {
+                    line.add(word)
+                } else {
+                    lines.add(mutableListOf(word))
+                }
+            } else lines.add(mutableListOf(word))
+        }
+        val sortedLines = lines.map { it.sortedBy(Word::left) }.sortedBy { it.minOf(Word::top) }
+
+        var headerIndex = -1
         var targetX = -1
-        var headerWords: List<OcrWord> = emptyList()
-
-        for ((line, lineWords) in byLine) {
-            val sorted = lineWords.sortedBy { it.left }
-            for (i in sorted.indices) {
-                val normalized = sorted[i].text.lowercase().replace(Regex("[^0-9\\p{L}]"), "")
-                if (normalized == target) {
-                    targetLine = line
-                    targetX = sorted[i].centerX
-                    headerWords = lineWords
+        var header: List<Word> = emptyList()
+        for ((lineIndex, line) in sortedLines.withIndex()) {
+            for (i in line.indices) {
+                val single = normalize(line[i].text)
+                if (single == target) {
+                    headerIndex = lineIndex
+                    targetX = line[i].centerX
+                    header = line
                     break
                 }
-                if (i < sorted.lastIndex) {
-                    val pair = (sorted[i].text + sorted[i + 1].text).lowercase()
-                        .replace(Regex("[^0-9\\p{L}]"), "")
-                    if (pair == target && sorted[i + 1].left - (sorted[i].left + sorted[i].width) < 80) {
-                        targetLine = line
-                        targetX = (sorted[i].centerX + sorted[i + 1].centerX) / 2
-                        headerWords = lineWords
+                if (i < line.lastIndex) {
+                    val gap = line[i + 1].left - line[i].right
+                    val combined = normalize(line[i].text + line[i + 1].text)
+                    if (combined == target && gap < max(100, line[i].height * 5)) {
+                        headerIndex = lineIndex
+                        targetX = (line[i].centerX + line[i + 1].centerX) / 2
+                        header = line
                         break
                     }
                 }
             }
-            if (targetLine >= 0) break
+            if (headerIndex >= 0) break
         }
-        if (targetLine < 0) return ""
+        if (headerIndex < 0) return ""
 
-        val classCenters = headerWords.mapNotNull { word ->
-            val token = word.text.lowercase().replace(Regex("[^0-9\\p{L}]"), "")
-            if (token.matches(Regex("[0-9]{1,2}[а-я]"))) word.centerX else null
+        // Find adjacent class headers on the same header row. The midpoints
+        // between class labels form robust column boundaries.
+        val classCenters = header.mapNotNull { word ->
+            val token = normalize(word.text)
+            if (Regex("""\d{1,2}[а-я]""").matches(token)) word.centerX else null
         }.distinct().sorted()
         val previous = classCenters.filter { it < targetX }.maxOrNull()
         val next = classCenters.filter { it > targetX }.minOrNull()
-        val leftBound = previous?.let { (it + targetX) / 2 } ?: (targetX - 240)
-        val rightBound = next?.let { (it + targetX) / 2 } ?: (targetX + 240)
+        val headerHeight = header.maxOfOrNull(Word::height) ?: 24
+        val leftBound = previous?.let { (it + targetX) / 2 } ?: (targetX - headerHeight * 9)
+        val rightBound = next?.let { (it + targetX) / 2 } ?: (targetX + headerHeight * 9)
 
-        return byLine.entries
-            .filter { it.key != targetLine }
-            .sortedBy { entry -> entry.value.minOf { it.top } }
-            .mapNotNull { (_, lineWords) ->
-                val selected = lineWords.filter { it.centerX in leftBound..rightBound }
-                    .sortedBy { it.left }
-                if (selected.isEmpty()) null else selected.joinToString(" ") { it.text }
-                    .takeIf { it.any(Char::isLetter) }
+        return sortedLines.withIndex()
+            .filter { it.index != headerIndex }
+            .mapNotNull { (_, line) ->
+                val selected = line.filter { it.centerX >= leftBound && it.centerX <= rightBound }
+                    .sortedBy(Word::left)
+                selected.takeIf { it.isNotEmpty() }?.joinToString(" ") { it.text }
+                    ?.takeIf { value -> value.any(Char::isLetterOrDigit) }
             }
             .joinToString("\n")
             .trim()
     }
 
+    private fun prepareForOcr(source: Bitmap): Bitmap {
+        val scale = (3000f / max(source.width, source.height)).coerceAtMost(2.0f).coerceAtLeast(1f)
+        val width = (source.width * scale).toInt().coerceAtLeast(1)
+        val height = (source.height * scale).toInt().coerceAtLeast(1)
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(output)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        val matrix = ColorMatrix().apply {
+            setSaturation(0f)
+            val contrast = 1.35f
+            val offset = 128f * (1f - contrast)
+            set(floatArrayOf(
+                contrast,0f,0f,0f,offset,
+                0f,contrast,0f,0f,offset,
+                0f,0f,contrast,0f,offset,
+                0f,0f,0f,1f,0f
+            ))
+        }
+        paint.colorFilter = ColorMatrixColorFilter(matrix)
+        canvas.drawBitmap(source, null, Rect(0, 0, width, height), paint)
+        return output
+    }
+
     private fun decodeScaled(context: Context, uri: Uri): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, bounds)
-        }
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (bounds.outWidth / sample > 2600 || bounds.outHeight / sample > 2600) {
-            sample *= 2
+        while (bounds.outWidth / sample > 3600 || bounds.outHeight / sample > 3600) sample *= 2
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        val options = BitmapFactory.Options().apply { inSampleSize = sample }
-        return context.contentResolver.openInputStream(uri)?.use {
-            BitmapFactory.decodeStream(it, null, options)
-        }
+        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     }
 }
