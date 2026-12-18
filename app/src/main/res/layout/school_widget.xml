@@ -40,6 +40,7 @@
                 android:textColor="#FFFFFFFF"
                 android:textStyle="bold"
                 android:textSize="19sp"
+                android:fontFamily="sans-serif-condensed"
                 android:maxLines="2"
                 android:ellipsize="end" />
 
@@ -127,10 +128,27 @@
     </LinearLayout>
 
     <TextView
+        android:id="@+id/widget_bus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:paddingStart="9dp"
+        android:paddingEnd="9dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:background="@drawable/widget_card"
+        android:text="АВТОБУС №3 · Почта → Автостанция Истра"
+        android:textColor="#FFFFC58A"
+        android:textStyle="bold"
+        android:textSize="10sp"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <TextView
         android:id="@+id/widget_homework"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="7dp"
+        android:layout_marginTop="5dp"
         android:paddingStart="9dp"
         android:paddingEnd="9dp"
         android:paddingTop="6dp"
