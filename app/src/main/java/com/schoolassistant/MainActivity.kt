@@ -18,7 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.time.LocalTime
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -32,20 +32,84 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
     val navy = Color(0xFF101B35)
     val panel = Color(0xFF1C2B49)
     val orange = Color(0xFFFFA044)
+    val scope = rememberCoroutineScope()
+
     var schedule by remember {
         mutableStateOf(ScheduleStore.lessons(activity).joinToString("\n") {
             it.subject + if (it.room.isBlank()) "" else " / " + it.room
         })
     }
-    var bus by remember { mutableStateOf(ScheduleStore.busTime(activity)) }
     var breakfast by remember { mutableStateOf(ScheduleStore.breakfastMinutes(activity).toString()) }
     var homework by remember { mutableStateOf(ScheduleStore.homework(activity)) }
-    var notice by remember { mutableStateOf("Расписание ещё не сохранено") }
+    var notice by remember { mutableStateOf("Готов к работе") }
+    var busStatus by remember { mutableStateOf(ScheduleStore.busScheduleUpdated(activity)) }
+    var meshStatus by remember {
+        mutableStateOf(if (TokenVault.hasTokens(activity)) "МЭШ подключена" else "МЭШ не подключена")
+    }
+    var meshConnected by remember { mutableStateOf(TokenVault.hasTokens(activity)) }
+    var busy by remember { mutableStateOf(false) }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
+
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         photoUri = uri
-        if (uri != null) notice =
-            "Фото выбрано. Распознавание текста на русском пока не подключено — проверь и внеси уроки ниже."
+        if (uri != null) {
+            scope.launch {
+                busy = true
+                notice = "Распознаю фото. При первом запуске загружается русский модуль OCR…"
+                try {
+                    val raw = OcrReader.recognize(activity, uri)
+                    val parsed = ScheduleTextParser.toLessonLines(raw)
+                    if (parsed.isNotEmpty()) {
+                        schedule = parsed.joinToString("\n")
+                        notice = "Текст распознан. Проверь предметы и кабинеты, затем нажми «Сохранить»."
+                    } else {
+                        notice = "Текст найден, но не удалось выделить уроки. Попробуй фото чётче или внеси строки вручную."
+                        schedule = raw.lines().filter { it.isNotBlank() }.take(12).joinToString("\n")
+                    }
+                } catch (error: Exception) {
+                    notice = "Ошибка распознавания: ${error.message ?: "попробуй другое фото"}"
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    val meshLogin = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        meshConnected = result.resultCode == RESULT_OK || TokenVault.hasTokens(activity)
+        meshStatus = if (meshConnected) "МЭШ подключена" else "Вход не завершён"
+        if (meshConnected) {
+            scope.launch {
+                busy = true
+                try {
+                    homework = MeshRepository.syncHomework(activity)
+                    meshStatus = "Домашние задания обновлены из МЭШ"
+                    notice = "МЭШ подключена, задания загружены."
+                } catch (error: Exception) {
+                    meshStatus = error.message ?: "Не удалось загрузить задания"
+                } finally {
+                    busy = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            val count = BusScheduleRepository.refresh(activity)
+            busStatus = "${ScheduleStore.busScheduleUpdated(activity)} · рейсов: $count"
+            WidgetUpdater.update(activity)
+        } catch (error: Exception) {
+            busStatus = "Не удалось обновить расписание. ${ScheduleStore.busScheduleUpdated(activity)}"
+        }
+        if (meshConnected) {
+            try {
+                homework = MeshRepository.syncHomework(activity)
+                meshStatus = "Домашние задания обновлены из МЭШ"
+            } catch (error: Exception) {
+                meshStatus = error.message ?: "Не удалось обновить МЭШ"
+            }
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -59,61 +123,103 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
             Text("SCHOOL ASSISTANT", color = Color.White, fontSize = 23.sp)
             Text("Школьный помощник", color = Color(0xFFB9C7DF))
             InfoCard("СЕГОДНЯ", ScheduleStore.status(activity))
-            InfoCard("ФОТО РАСПИСАНИЯ", "Выбери фотографию, затем внеси предметы и кабинеты в список ниже.")
-            Button(onClick = { photoPicker.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
-                Text("Выбрать фото расписания")
-            }
-            photoUri?.let { Text("Фото выбрано", color = Color(0xFFB9C7DF)) }
+
+            SectionTitle("РАСПИСАНИЕ ПО ФОТО")
+            Text(
+                "Выбери фотографию расписания. Приложение распознает русский текст на телефоне, а ты сможешь проверить результат.",
+                color = Color(0xFFB9C7DF), fontSize = 12.sp
+            )
+            Button(
+                onClick = { photoPicker.launch("image/*") },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Выбрать фото и распознать") }
+            photoUri?.let { Text("Фотография выбрана", color = Color(0xFFB9C7DF)) }
 
             SectionTitle("УРОКИ ПО ПОРЯДКУ")
             OutlinedTextField(
                 value = schedule, onValueChange = { schedule = it },
-                modifier = Modifier.fillMaxWidth(), minLines = 4,
+                modifier = Modifier.fillMaxWidth(), minLines = 5,
                 label = { Text("Один урок на строку") },
-                supportingText = { Text("Кабинет указывай через /, например: Математика / 205") }
+                supportingText = { Text("Кабинет через /, например: Математика / 205. Проверь распознанный список.") }
             )
 
             SectionTitle("АВТОБУС · ИСТРА")
             InfoCard(
-                "МАРШРУТ ${ScheduleStore.BUS_ROUTE}",
-                "${ScheduleStore.BUS_FROM} → ${ScheduleStore.BUS_TO}\nБлижайший автобус: ${ScheduleStore.nextBus(activity)?.departure ?: "после 08:30 рейсы здесь скрыты"}"
+                "МАРШРУТ № 3",
+                "Почта, Истра → Автостанция Истра\nБлижайший рейс до 08:30: ${ScheduleStore.nextBus(activity)?.departure ?: "нет данных / рейсов до начала уроков"}"
             )
-            Text(
-                "Время из опубликованного расписания: ${ScheduleStore.busTimetableText()}",
-                color = Color(0xFFB9C7DF), fontSize = 12.sp
-            )
+            Text("Отправления: ${ScheduleStore.busTimetableText().ifBlank { "ещё не загружены" }}", color = Color(0xFFB9C7DF), fontSize = 12.sp)
+            Text(busStatus, color = Color(0xFFB9C7DF), fontSize = 11.sp)
             Button(
                 onClick = {
-                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(ScheduleStore.BUS_URL)))
+                    scope.launch {
+                        busy = true
+                        try {
+                            val count = BusScheduleRepository.refresh(activity)
+                            busStatus = "${ScheduleStore.busScheduleUpdated(activity)} · рейсов: $count"
+                            WidgetUpdater.update(activity)
+                            notice = "Расписание автобуса обновлено."
+                        } catch (error: Exception) {
+                            busStatus = "Ошибка обновления: ${error.message ?: "нет соединения"}"
+                        } finally {
+                            busy = false
+                        }
+                    }
                 },
+                enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
-            ) { Text("Открыть актуальное расписание") }
-            OutlinedTextField(
-                value = bus, onValueChange = { bus = it },
-                label = { Text("Своё время вместо расписания (необязательно, ЧЧ:ММ)") },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Text(
-                "Автоматического доступа к данным перевозчика у приложения пока нет. Кнопка открывает актуальную страницу остановки «Почта».",
-                color = Color(0xFFFFC58A), fontSize = 12.sp
-            )
+            ) { Text("Обновить расписание автобуса") }
+            Button(
+                onClick = {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BusScheduleRepository.URL)))
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = panel)
+            ) { Text("Открыть Яндекс Расписания") }
 
-            SectionTitle("ЗАВТРАК ПОСЛЕ 2-ГО УРОКА")
-            OutlinedTextField(
-                value = breakfast,
-                onValueChange = { breakfast = it.filter(Char::isDigit).take(2) },
-                label = { Text("Длительность в минутах (можно изменить)") },
+            SectionTitle("ДОМАШНИЕ ЗАДАНИЯ · МЭШ")
+            InfoCard("СТАТУС", meshStatus)
+            Button(
+                onClick = { meshLogin.launch(Intent(activity, MeshLoginActivity::class.java)) },
+                enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
-            )
-            SectionTitle("ДОМАШНИЕ ЗАДАНИЯ")
+            ) { Text(if (meshConnected) "Переподключить МЭШ" else "Подключить МЭШ через Mos ID") }
+            Button(
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        try {
+                            homework = MeshRepository.syncHomework(activity)
+                            meshStatus = "Задания обновлены"
+                            notice = "Домашние задания синхронизированы."
+                        } catch (error: Exception) {
+                            meshStatus = error.message ?: "Ошибка синхронизации"
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                enabled = meshConnected && !busy,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = panel)
+            ) { Text("Обновить домашние задания") }
             OutlinedTextField(
                 value = homework, onValueChange = { homework = it },
                 modifier = Modifier.fillMaxWidth(), minLines = 3,
-                label = { Text("Домашние задания") }
+                label = { Text("Задания из МЭШ (можно дополнить вручную)") }
+            )
+
+            SectionTitle("РАСПИСАНИЕ ЗВОНКОВ")
+            OutlinedTextField(
+                value = breakfast,
+                onValueChange = { breakfast = it.filter(Char::isDigit).take(2) },
+                label = { Text("Завтрак после 2-го урока, минут") },
+                modifier = Modifier.fillMaxWidth()
             )
             Text(
-                "МЭШ пока не подключена. Не вводи здесь пароль от МЭШ — подключение нужно сделать отдельно и безопасно.",
-                color = Color(0xFFFFC58A), fontSize = 12.sp
+                "Первый урок — 08:30. Уроки по 45 минут; обычные перемены — 10 минут; после 2-го урока — завтрак; после 4-го — обед и 15 минут.",
+                color = Color(0xFFB9C7DF), fontSize = 12.sp
             )
             Button(
                 onClick = {
@@ -125,19 +231,14 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                         }
                     }
                     ScheduleStore.saveLessons(activity, lessons)
-                    if (bus.matches(Regex("\\d{2}:\\d{2}"))) ScheduleStore.setBusTime(activity, bus)
-                    else if (bus.isBlank()) ScheduleStore.setBusTime(activity, "")
                     breakfast.toIntOrNull()?.let { ScheduleStore.setBreakfastMinutes(activity, it) }
                     ScheduleStore.setHomework(activity, homework)
-                    notice = "Сохранено! Виджет обновлён."
+                    notice = "Настройки сохранены, виджет обновлён."
                 },
+                enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Сохранить настройки") }
             Text(notice, color = orange, fontSize = 13.sp)
-            Text(
-                "Первый урок — 08:30. Уроки по 45 минут; обычные перемены — 10 минут; после 2-го урока — завтрак; после 4-го — обед и 15 минут.",
-                color = Color(0xFFB9C7DF), fontSize = 12.sp
-            )
         }
     }
 }
