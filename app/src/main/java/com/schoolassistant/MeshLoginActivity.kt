@@ -12,12 +12,18 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.graphics.Color
-import android.view.Gravity
-import android.view.View
+import android.net.Uri
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+import java.util.UUID
+import org.json.JSONObject
 
 class MeshLoginActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var browser: WebView
+    private val expectedState = UUID.randomUUID().toString()
+    private var exchanging = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,7 +35,7 @@ class MeshLoginActivity : Activity() {
             setPadding(12, 12, 12, 12)
         }
         status = TextView(this).apply {
-            text = "Войди через официальный портал school.mos.ru. Приложение не просит сообщать пароль в чате."
+            text = "Войди через Госуслуги на официальной странице «Моя школа». Не вводи пароль в само приложение."
             setTextColor(Color.WHITE)
             textSize = 14f
             setPadding(8, 8, 8, 12)
@@ -42,18 +48,33 @@ class MeshLoginActivity : Activity() {
             settings.allowContentAccess = false
             webViewClient = object : WebViewClient() {
                 override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                    status.text = "Ожидаю завершения входа через Mos ID…"
+                    status.text = "Открыта авторизация Московской области…"
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
-                    if (url?.startsWith("https://school.mos.ru") == true) {
-                        captureSession(url)
+                    if (url?.startsWith("https://myschool.mosreg.ru") == true ||
+                        url?.startsWith("https://authedu.mosreg.ru") == true) {
+                        status.text = "Если портал просит войти, выбери «Госуслуги» и заверши авторизацию."
                     }
                 }
 
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val scheme = request?.url?.scheme ?: return true
-                    return scheme != "https" && scheme != "http"
+                    val uri = request?.url ?: return true
+                    if (uri.scheme == "dnevnik-mes" && uri.host == "authRegionRedirect") {
+                        handleCallback(uri)
+                        return true
+                    }
+                    return uri.scheme != "https" && uri.scheme != "http"
+                }
+
+                @Suppress("DEPRECATION")
+                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                    val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return true
+                    if (uri.scheme == "dnevnik-mes" && uri.host == "authRegionRedirect") {
+                        handleCallback(uri)
+                        return true
+                    }
+                    return uri.scheme != "https" && uri.scheme != "http"
                 }
             }
             webChromeClient = WebChromeClient()
@@ -74,26 +95,59 @@ class MeshLoginActivity : Activity() {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ))
         setContentView(root)
-        browser.loadUrl("https://school.mos.ru/v3/auth/sudir/login")
+
+        val redirect = URLEncoder.encode("dnevnik-mes://authRegionRedirect", "UTF-8")
+        val state = URLEncoder.encode(expectedState, "UTF-8")
+        browser.loadUrl("https://authedu.mosreg.ru/v3/auth/esia/login?redirect_url=$redirect&state=$state")
     }
 
-    private fun captureSession(url: String) {
-        CookieManager.getInstance().flush()
-        val cookieText = CookieManager.getInstance().getCookie("https://school.mos.ru") ?: ""
-        val cookies = cookieText.split(";").mapNotNull { part ->
-            val index = part.indexOf('=')
-            if (index <= 0) null else part.substring(0, index).trim() to part.substring(index + 1).trim()
-        }.toMap()
-        val access = cookies["aupd_token"]
-        val refresh = cookies["aupd_refresh_token"]
-        if (!access.isNullOrBlank() && !refresh.isNullOrBlank()) {
-            TokenVault.save(this, access, refresh)
-            setResult(RESULT_OK)
-            status.text = "МЭШ подключена. Токены сохранены в защищённом хранилище телефона."
-            finish()
-        } else if (url.contains("/diary") || url.contains("/callback")) {
-            status.text = "Портал открылся, но сессия ещё не получена. Если вход завершён, попробуй обновить страницу."
+    private fun handleCallback(uri: Uri) {
+        if (exchanging) return
+        exchanging = true
+        val code = uri.getQueryParameter("code").orEmpty()
+        val state = uri.getQueryParameter("state").orEmpty()
+        if (code.isBlank() || state != expectedState) {
+            exchanging = false
+            status.text = "Не удалось подтвердить возврат после Госуслуг. Закрой окно и попробуй ещё раз."
+            return
         }
+        status.text = "Госуслуги подтвердили вход. Получаю сессию «Моей школы»…"
+        Thread {
+            try {
+                val address = "https://authedu.mosreg.ru/v3/auth/token?code=" +
+                    URLEncoder.encode(code, "UTF-8") + "&state=" + URLEncoder.encode(state, "UTF-8")
+                val connection = (URL(address).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 15000
+                    readTimeout = 20000
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("Referer", "https://myschool.mosreg.ru/")
+                }
+                val response = try {
+                    val statusCode = connection.responseCode
+                    val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
+                    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    check(statusCode in 200..299) { "Портал не выдал токен (HTTP $statusCode)" }
+                    body
+                } finally {
+                    connection.disconnect()
+                }
+                val json = JSONObject(response)
+                val token = json.optString("token").ifBlank { json.optString("access_token") }
+                check(token.isNotBlank()) { "В ответе портала нет токена доступа" }
+                TokenVault.save(this, token, "")
+                runOnUiThread {
+                    status.text = "Вход подтверждён. Проверяю профиль ученика…"
+                    setResult(RESULT_OK)
+                    finish()
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    exchanging = false
+                    status.text = "Не удалось завершить подключение: ${error.message ?: "ошибка обмена токена"}. Попробуй войти ещё раз."
+                }
+            }
+        }.start()
     }
 
     override fun onDestroy() {
