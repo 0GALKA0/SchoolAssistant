@@ -46,7 +46,7 @@ object OcrReader {
             }
             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
             api.setImage(bitmap)
-            val classColumn = extractClassColumn(api.getTSVText(0).orEmpty(), "9д")
+            val classColumn = extractClassColumn(api.getHOCRText(0).orEmpty(), "9д")
             if (classColumn.isBlank()) {
                 error("Не удалось найти столбец 9Д. Проверь, чтобы заголовок класса был чётко виден на фото.")
             }
@@ -67,18 +67,24 @@ object OcrReader {
         val centerX: Int get() = left + width / 2
     }
 
-    private fun extractClassColumn(tsv: String, target: String): String {
-        val words = tsv.lineSequence().drop(1).mapNotNull { row ->
-            val p = row.split('\t')
-            if (p.size < 12 || p[0] != "5") return@mapNotNull null
-            val word = p[11].trim()
-            if (word.isBlank()) return@mapNotNull null
+    private fun extractClassColumn(hocr: String, target: String): String {
+        val wordRegex = Regex(
+            """<span[^>]*class=['"][^'"]*ocrx_word[^'"]*['"][^>]*title=['"][^'"]*bbox\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)[^'"]*['"][^>]*>(.*?)</span>""",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        )
+        val words = wordRegex.findAll(hocr).mapNotNull { match ->
+            val p = match.groupValues
+            val rawText = p[5].replace(Regex("<[^>]+>"), "")
+                .replace("&amp;", "&").replace("&quot;", "\"")
+                .replace("&#39;", "'").replace("&nbsp;", " ").trim()
+            if (rawText.isBlank()) return@mapNotNull null
+            val top = p[2].toIntOrNull() ?: return@mapNotNull null
             OcrWord(
-                line = p[4].toIntOrNull() ?: return@mapNotNull null,
-                left = p[6].toIntOrNull() ?: return@mapNotNull null,
-                top = p[7].toIntOrNull() ?: return@mapNotNull null,
-                width = p[8].toIntOrNull() ?: return@mapNotNull null,
-                text = word
+                line = top / 12,
+                left = p[1].toIntOrNull() ?: return@mapNotNull null,
+                top = top,
+                width = (p[3].toIntOrNull() ?: return@mapNotNull null) - (p[1].toIntOrNull() ?: return@mapNotNull null),
+                text = rawText
             )
         }.toList()
         if (words.isEmpty()) return ""
@@ -124,6 +130,7 @@ object OcrReader {
 
         return byLine.entries
             .filter { it.key != targetLine }
+            .sortedBy { entry -> entry.value.minOf { it.top } }
             .mapNotNull { (_, lineWords) ->
                 val selected = lineWords.filter { it.centerX in leftBound..rightBound }
                     .sortedBy { it.left }
