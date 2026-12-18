@@ -46,13 +46,92 @@ object OcrReader {
             }
             api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
             api.setImage(bitmap)
-            api.getUTF8Text()?.trim().orEmpty().also {
+            val fullText = api.getUTF8Text()?.trim().orEmpty()
+            val classColumn = extractClassColumn(api.getTSVText(0).orEmpty(), "9д")
+            (classColumn.ifBlank { fullText }).also {
                 if (it.isBlank()) error("На фотографии не удалось распознать текст")
             }
         } finally {
             api.recycle()
             bitmap.recycle()
         }
+    }
+
+    private data class OcrWord(
+        val line: Int,
+        val left: Int,
+        val top: Int,
+        val width: Int,
+        val text: String
+    ) {
+        val centerX: Int get() = left + width / 2
+    }
+
+    private fun extractClassColumn(tsv: String, target: String): String {
+        val words = tsv.lineSequence().drop(1).mapNotNull { row ->
+            val p = row.split('\t')
+            if (p.size < 12 || p[0] != "5") return@mapNotNull null
+            val word = p[11].trim()
+            if (word.isBlank()) return@mapNotNull null
+            OcrWord(
+                line = p[4].toIntOrNull() ?: return@mapNotNull null,
+                left = p[6].toIntOrNull() ?: return@mapNotNull null,
+                top = p[7].toIntOrNull() ?: return@mapNotNull null,
+                width = p[8].toIntOrNull() ?: return@mapNotNull null,
+                text = word
+            )
+        }.toList()
+        if (words.isEmpty()) return ""
+
+        val byLine = words.groupBy { it.line }
+        var targetLine = -1
+        var targetX = -1
+        var headerWords: List<OcrWord> = emptyList()
+
+        for ((line, lineWords) in byLine) {
+            val sorted = lineWords.sortedBy { it.left }
+            for (i in sorted.indices) {
+                val normalized = sorted[i].text.lowercase().replace(Regex("[^0-9\\p{L}]"), "")
+                if (normalized == target) {
+                    targetLine = line
+                    targetX = sorted[i].centerX
+                    headerWords = lineWords
+                    break
+                }
+                if (i < sorted.lastIndex) {
+                    val pair = (sorted[i].text + sorted[i + 1].text).lowercase()
+                        .replace(Regex("[^0-9\\p{L}]"), "")
+                    if (pair == target && sorted[i + 1].left - (sorted[i].left + sorted[i].width) < 80) {
+                        targetLine = line
+                        targetX = (sorted[i].centerX + sorted[i + 1].centerX) / 2
+                        headerWords = lineWords
+                        break
+                    }
+                }
+            }
+            if (targetLine >= 0) break
+        }
+        if (targetLine < 0) return ""
+
+        val classCenters = headerWords.mapNotNull { word ->
+            val token = word.text.lowercase().replace(Regex("[^0-9\\p{L}]"), "")
+            if (token.matches(Regex("[0-9]{1,2}[а-я]"))) word.centerX else null
+        }.distinct().sorted()
+        val previous = classCenters.filter { it < targetX }.maxOrNull()
+        val next = classCenters.filter { it > targetX }.minOrNull()
+        val leftBound = previous?.let { (it + targetX) / 2 } ?: (targetX - 240)
+        val rightBound = next?.let { (it + targetX) / 2 } ?: (targetX + 240)
+
+        return byLine.entries
+            .filter { it.key != targetLine }
+            .mapNotNull { (_, lineWords) ->
+                val selected = lineWords.filter { it.centerX in leftBound..rightBound }
+                    .sortedBy { it.left }
+                if (selected.isEmpty()) null else selected.joinToString(" ") { it.text }
+                    .takeIf { it.any(Char::isLetter) }
+            }
+            .joinToString("\n")
+            .trim()
     }
 
     private fun decodeScaled(context: Context, uri: Uri): Bitmap? {
