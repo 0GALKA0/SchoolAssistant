@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -41,7 +43,8 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
         })
     }
     var breakfast by remember { mutableStateOf(ScheduleStore.breakfastMinutes(activity).toString()) }
-    var homework by remember { mutableStateOf(ScheduleStore.homework(activity)) }
+    var selectedDate by remember { mutableStateOf(LocalDate.now()) }
+    var homework by remember { mutableStateOf(ScheduleStore.homework(activity, selectedDate)) }
     var notice by remember { mutableStateOf("Готов к работе") }
     var busStatus by remember { mutableStateOf(ScheduleStore.busScheduleUpdated(activity)) }
     var meshStatus by remember {
@@ -83,7 +86,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
             scope.launch {
                 busy = true
                 try {
-                    homework = MeshRepository.syncHomework(activity)
+                    homework = MeshRepository.syncHomework(activity, selectedDate)
                     meshStatus = "Домашние задания обновлены из МЭШ"
                     notice = "МЭШ подключена, задания загружены."
                 } catch (error: Exception) {
@@ -128,7 +131,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
 
             SectionTitle("РАСПИСАНИЕ ПО ФОТО")
             Text(
-                "Выбери фотографию расписания. Приложение распознает русский текст на телефоне, а ты сможешь проверить результат.",
+                "Класс: 9 «Д». Выбери фотографию общего расписания школы. После распознавания проверь, что выбраны именно уроки 9 «Д».",
                 color = Color(0xFFB9C7DF), fontSize = 12.sp
             )
             Button(
@@ -182,6 +185,12 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
 
             SectionTitle("ДОМАШНИЕ ЗАДАНИЯ · МЭШ")
             InfoCard("СТАТУС", meshStatus)
+            Text("ЗАДАНИЯ НА ${selectedDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))}", color = Color.White, fontSize = 16.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { selectedDate = selectedDate.minusDays(1); homework = ScheduleStore.homework(activity, selectedDate) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = panel)) { Text("← День") }
+                Button(onClick = { selectedDate = LocalDate.now(); homework = ScheduleStore.homework(activity, selectedDate) }, modifier = Modifier.weight(1f)) { Text("Сегодня") }
+                Button(onClick = { selectedDate = selectedDate.plusDays(1); homework = ScheduleStore.homework(activity, selectedDate) }, modifier = Modifier.weight(1f), colors = ButtonDefaults.buttonColors(containerColor = panel)) { Text("День →") }
+            }
             Button(
                 onClick = { meshLogin.launch(Intent(activity, MeshLoginActivity::class.java)) },
                 enabled = !busy,
@@ -234,7 +243,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                     }
                     ScheduleStore.saveLessons(activity, lessons)
                     breakfast.toIntOrNull()?.let { ScheduleStore.setBreakfastMinutes(activity, it) }
-                    ScheduleStore.setHomework(activity, homework)
+                    ScheduleStore.setHomework(activity, homework, selectedDate)
                     notice = "Настройки сохранены, виджет обновлён."
                 },
                 enabled = !busy,
