@@ -3,37 +3,142 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:padding="16dp"
+    android:padding="9dp"
     android:background="@drawable/widget_background">
-    <TextView
+
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="SCHOOL ASSISTANT"
-        android:textColor="#FFFFA044"
-        android:textStyle="bold"
-        android:textSize="12sp" />
-    <TextView
-        android:id="@+id/widget_status"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:text="Загрузка расписания…"
-        android:textColor="#FFFFFFFF"
-        android:textSize="17sp"
-        android:textStyle="bold" />
-    <TextView
-        android:id="@+id/widget_bus"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:textColor="#FFFFC58A"
-        android:textSize="13sp" />
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="3"
+            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:paddingStart="7dp"
+            android:paddingEnd="8dp">
+
+            <TextView
+                android:id="@+id/widget_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="СЕЙЧАС · УРОК 1"
+                android:textColor="#FFFFB56B"
+                android:textStyle="bold"
+                android:textSize="10sp"
+                android:letterSpacing="0.08" />
+
+            <TextView
+                android:id="@+id/widget_subject"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="5dp"
+                android:text="Математика"
+                android:textColor="#FFFFFFFF"
+                android:textStyle="bold"
+                android:textSize="19sp"
+                android:maxLines="2"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/widget_room"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:text="Каб. 205"
+                android:textColor="#BFE3ECFF"
+                android:textSize="11sp" />
+
+            <TextView
+                android:id="@+id/widget_timer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:text="32 мин"
+                android:textColor="#FFFFFFFF"
+                android:textStyle="bold"
+                android:textSize="27sp"
+                android:fontFamily="sans-serif-condensed" />
+
+            <TextView
+                android:id="@+id/widget_footer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="1dp"
+                android:text="До конца урока"
+                android:textColor="#99E3ECFF"
+                android:textSize="10sp"
+                android:maxLines="1" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="2"
+            android:orientation="vertical"
+            android:gravity="center_vertical"
+            android:padding="10dp"
+            android:background="@drawable/widget_card">
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="ПОТОМ"
+                android:textColor="#FFFFB56B"
+                android:textStyle="bold"
+                android:textSize="10sp"
+                android:letterSpacing="0.1" />
+
+            <TextView
+                android:id="@+id/widget_next_subject"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Русский язык"
+                android:textColor="#FFFFFFFF"
+                android:textStyle="bold"
+                android:textSize="15sp"
+                android:maxLines="3"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/widget_next_room"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Каб. 104"
+                android:textColor="#BFE3ECFF"
+                android:textSize="10sp"
+                android:maxLines="1" />
+
+            <TextView
+                android:id="@+id/widget_next_time"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="7dp"
+                android:text="09:25"
+                android:textColor="#FFFFFFFF"
+                android:textStyle="bold"
+                android:textSize="18sp" />
+        </LinearLayout>
+    </LinearLayout>
+
     <TextView
         android:id="@+id/widget_homework"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:textColor="#FFD8E2F2"
-        android:textSize="12sp"
-        android:maxLines="2" />
+        android:layout_marginTop="7dp"
+        android:paddingStart="9dp"
+        android:paddingEnd="9dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:background="@drawable/widget_card"
+        android:text="ДЗ · пока не добавлено"
+        android:textColor="#DCE8F8"
+        android:textSize="10sp"
+        android:maxLines="1"
+        android:ellipsize="end" />
 </LinearLayout>
