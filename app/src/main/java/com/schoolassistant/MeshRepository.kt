@@ -9,7 +9,7 @@ import java.net.URL
 import java.time.LocalDate
 
 object MeshRepository {
-    suspend fun syncHomework(context: Context): String = withContext(Dispatchers.IO) {
+    suspend fun syncHomework(context: Context, date: LocalDate = LocalDate.now()): String = withContext(Dispatchers.IO) {
         var tokens = TokenVault.read(context) ?: error("Сначала подключи МЭШ")
         var profileResponse = request(
             "GET",
@@ -34,9 +34,7 @@ object MeshRepository {
         val studentId = profile.optLong("id", 0L)
         check(studentId > 0L) { "Не удалось определить профиль ученика в МЭШ" }
 
-        val from = LocalDate.now()
-        val to = from.plusDays(7)
-        val url = "https://school.mos.ru/api/family/web/v1/homeworks?from=$from&to=$to&student_id=$studentId"
+        val url = "https://school.mos.ru/api/family/web/v1/homeworks?from=$date&to=$date&student_id=$studentId"
         var homeworkResponse = request("GET", url, tokens.access)
         if (homeworkResponse.first == 401) {
             tokens = refresh(tokens.refresh, context)
@@ -55,14 +53,19 @@ object MeshRepository {
                 val task = item.optString("homework").ifBlank {
                     item.optString("description")
                 }
-                val date = item.optString("date")
-                if (task.isNotBlank()) add("${date.take(10)} · $subject: $task")
+                val taskDate = item.optString("date").take(10)
+                if (task.isNotBlank() && (taskDate.isBlank() || taskDate == date.toString())) {
+                    add("$subject: $task")
+                }
             }
         }
-        val result = lines.take(8).joinToString("  •  ").ifBlank {
-            "На ближайшие 7 дней заданий нет"
+        val displayDate = date.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+        val result = if (lines.isEmpty()) {
+            "На $displayDate заданий нет"
+        } else {
+            lines.joinToString("\n") { "• $it" }
         }
-        ScheduleStore.setHomework(context, result)
+        ScheduleStore.setHomework(context, result, date)
         result
     }
 
