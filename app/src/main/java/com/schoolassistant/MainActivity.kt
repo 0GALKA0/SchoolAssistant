@@ -65,7 +65,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                     val parsed = ScheduleTextParser.toLessonLines(raw)
                     if (parsed.isNotEmpty()) {
                         schedule = parsed.joinToString("\n")
-                        notice = "Текст распознан. Проверь предметы и кабинеты, затем нажми «Сохранить»."
+                        notice = "Столбец 9Д найден. Проверь предметы и кабинеты, затем нажми «Сохранить»."
                     } else {
                         notice = "Текст найден, но не удалось выделить уроки. Попробуй фото чётче или внеси строки вручную."
                         schedule = raw.lines().filter { it.isNotBlank() }.take(12).joinToString("\n")
