@@ -80,7 +80,7 @@ object OcrReader {
             if (rawText.isBlank()) return@mapNotNull null
             val top = p[2].toIntOrNull() ?: return@mapNotNull null
             OcrWord(
-                line = top / 12,
+                line = 0,
                 left = p[1].toIntOrNull() ?: return@mapNotNull null,
                 top = top,
                 width = (p[3].toIntOrNull() ?: return@mapNotNull null) - (p[1].toIntOrNull() ?: return@mapNotNull null),
@@ -88,8 +88,15 @@ object OcrReader {
             )
         }.toList()
         if (words.isEmpty()) return ""
+        var lineId = -1
+        var lastTop = Int.MIN_VALUE
+        val groupedWords = words.sortedBy { it.top }.map { word ->
+            if (lastTop == Int.MIN_VALUE || word.top - lastTop > 18) lineId++
+            lastTop = maxOf(lastTop, word.top)
+            word.copy(line = lineId)
+        }
 
-        val byLine = words.groupBy { it.line }
+        val byLine = groupedWords.groupBy { it.line }
         var targetLine = -1
         var targetX = -1
         var headerWords: List<OcrWord> = emptyList()
