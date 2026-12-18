@@ -94,7 +94,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
         }
     }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {\n        SchoolDataWorker.schedule(activity)
         try {
             val count = BusScheduleRepository.refresh(activity)
             busStatus = "${ScheduleStore.busScheduleUpdated(activity)} · рейсов: $count"
