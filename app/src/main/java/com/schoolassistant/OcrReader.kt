@@ -100,7 +100,7 @@ object OcrReader {
             }
             if (line != null) {
                 val medianY = line.map { it.centerY }.sorted()[line.size / 2]
-                val tolerance = max(12, max(word.height, line.maxOf { it.height }) * 0.7).toInt()
+                val tolerance = max(12f, max(word.height, line.maxOf { it.height }) * 0.7f).toInt()
                 if (kotlin.math.abs(medianY - word.centerY) <= tolerance) {
                     line.add(word)
                 } else {
