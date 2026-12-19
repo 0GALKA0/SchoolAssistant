@@ -7,7 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
-import android.graphics.RectF
+import androidx.exifinterface.media.ExifInterface
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.net.Uri
@@ -50,12 +50,24 @@ object OcrReader {
         val api = TessBaseAPI()
         try {
             if (!api.init(root.absolutePath, "rus")) error("Не удалось запустить распознавание русского текста")
-            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
             api.setImage(bitmap)
-            val hocr = api.getHOCRText(0).orEmpty()
-            val column = extractClassColumn(hocr, "9д")
+            // Try multiple page layouts: timetable grids are often mis-segmented by AUTO.
+            var column = ""
+            var bestPlain = ""
+            val modes = listOf(
+                TessBaseAPI.PageSegMode.PSM_AUTO,
+                TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,
+                TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
+            )
+            for (mode in modes) {
+                api.setPageSegMode(mode)
+                val plainAttempt = api.getUTF8Text().orEmpty()
+                if (plainAttempt.length > bestPlain.length) bestPlain = plainAttempt
+                column = extractClassColumn(api.getHOCRText(0).orEmpty(), "9д")
+                if (column.isNotBlank()) break
+            }
             if (column.isBlank()) {
-                val plain = api.getUTF8Text().orEmpty()
+                val plain = bestPlain
                 error(if (plain.isBlank()) "Текст на фотографии не распознан. Сними расписание прямо сверху, без бликов." else
                     "Не найден заголовок 9Д. Убедись, что на фото видна верхняя строка с названиями всех классов.")
             }
@@ -194,6 +206,24 @@ object OcrReader {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.ARGB_8888
         }
-        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+        val decoded = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: return null
+        // Some phones store photo rotation in EXIF instead of rotating pixels.
+        val orientation = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+            } ?: ExifInterface.ORIENTATION_NORMAL
+        }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+        val degrees = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+        if (degrees == 0f) return decoded
+        val matrix = android.graphics.Matrix().apply { postRotate(degrees) }
+        val rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+        if (rotated !== decoded) decoded.recycle()
+        return rotated
     }
 }
