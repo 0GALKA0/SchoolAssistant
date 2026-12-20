@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.widget.RemoteViews
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class SchoolWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -49,14 +50,25 @@ class SchoolWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val views = RemoteViews(context.packageName, R.layout.school_widget)
                 val schedule = ScheduleStore.widgetSchedule(context)
-                views.setTextViewText(R.id.widget_status, schedule.heading)
-                views.setTextViewText(R.id.widget_subject, schedule.subject)
-                views.setTextViewText(R.id.widget_room, schedule.room)
-                views.setTextViewText(R.id.widget_timer, schedule.timer)
-                views.setTextViewText(R.id.widget_footer, schedule.footer)
-                views.setTextViewText(R.id.widget_next_subject, schedule.nextSubject)
-                views.setTextViewText(R.id.widget_next_room, schedule.nextRoom)
-                views.setTextViewText(R.id.widget_next_time, schedule.nextTime)
+                val day = java.time.LocalDate.now()
+                    .format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru")))
+                    .replaceFirstChar { it.uppercase(Locale("ru")) }
+                views.setTextViewText(R.id.widget_status, "$day · РАСПИСАНИЕ 9Д")
+                views.setTextViewText(R.id.widget_subject, "9Д")
+                val lessons = ScheduleStore.lessons(context)
+                val lessonIds = intArrayOf(
+                    R.id.widget_lesson_1, R.id.widget_lesson_2, R.id.widget_lesson_3,
+                    R.id.widget_lesson_4, R.id.widget_lesson_5, R.id.widget_lesson_6,
+                    R.id.widget_lesson_7
+                )
+                lessonIds.forEachIndexed { index, viewId ->
+                    views.setTextViewText(viewId, lessons.getOrNull(index)?.subject.orEmpty().ifBlank { "—" })
+                }
+                views.setTextViewText(
+                    R.id.widget_timer,
+                    if (schedule.heading == "РАСПИСАНИЕ") "Добавь расписание в приложении"
+                    else "${schedule.heading} · ${schedule.subject} · ${schedule.timer}"
+                )
 
                 val bus = ScheduleStore.nextBus(context)
                 val beforeSchool = LocalTime.now().isBefore(LocalTime.of(8, 30))
