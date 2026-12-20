@@ -30,13 +30,14 @@ object ScheduleAiAnalyzer {
         var engine: Engine? = null
         var conversation: Conversation? = null
         try {
-            engine = Engine(EngineConfig(
+            val activeEngine = Engine(EngineConfig(
                 modelPath = model.absolutePath,
                 backend = Backend.CPU(),
                 cacheDir = context.cacheDir.absolutePath
             ))
-            engine.initialize()
-            conversation = engine.createConversation(ConversationConfig(
+            engine = activeEngine
+            activeEngine.initialize()
+            val activeConversation = activeEngine.createConversation(ConversationConfig(
                 systemInstruction = Contents.of(
                     "Ты — модуль распознавания школьного расписания. Работай строго по OCR, ничего не выдумывай. " +
                     "Нужны только уроки класса 9Д. Если вход начинается с OCR_9D_ROW, строка 9Д уже выделена: " +
@@ -46,6 +47,7 @@ object ScheduleAiAnalyzer {
                     "[{\"subject\":\"Алгебра\",\"room\":\"210\"}]. Если 9Д не найден, верни []. Без Markdown."
                 )
             ))
+            conversation = activeConversation
             val prompt = """
                 Разбери школьное расписание с фотографии.
                 1. Нужен только класс 9Д.
@@ -59,7 +61,7 @@ object ScheduleAiAnalyzer {
                 $ocrText
             """.trimIndent()
             val response = StringBuilder()
-            conversation.sendMessageAsync(prompt).collect { chunk -> response.append(chunk.toString()) }
+            activeConversation.sendMessageAsync(prompt).collect { chunk -> response.append(chunk.toString()) }
             parseLessons(response.toString())
         } finally {
             runCatching { conversation?.close() }
