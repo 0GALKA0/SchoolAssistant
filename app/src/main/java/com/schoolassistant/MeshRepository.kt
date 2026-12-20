@@ -28,12 +28,12 @@ object MeshRepository {
             check(token.isNotBlank()) { "Сессия МЭШ пустая. Подключи Госуслуги заново." }
 
             fun authenticatedRequest(path: String): Pair<Int, String> {
-                val first = request(path, token)
+                val first = request(path, token, stored.profileId)
                 if (first.first != 401) return first
                 val renewed = refreshToken(token) ?: return first
                 token = renewed.removePrefix("Bearer ").trim()
-                TokenVault.save(context, token, stored.refresh)
-                return request(path, token)
+                TokenVault.save(context, token, stored.refresh, stored.profileId)
+                return request(path, token, stored.profileId)
             }
 
             val profileResponse = authenticatedRequest("family/mobile/v1/profile")
@@ -126,7 +126,7 @@ object MeshRepository {
         }
     }
 
-    private fun request(path: String, token: String): Pair<Int, String> {
+    private fun request(path: String, token: String, profileId: String = ""): Pair<Int, String> {
         val connection = (URL(API + path).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15000
@@ -135,6 +135,7 @@ object MeshRepository {
             setRequestProperty("auth-token", token)
             setRequestProperty("X-Mes-Subsystem", SUBSYSTEM)
             setRequestProperty("Client-Type", "diary-mobile")
+            if (profileId.isNotBlank()) setRequestProperty("profile-id", profileId)
         }
         return try {
             val code = connection.responseCode
