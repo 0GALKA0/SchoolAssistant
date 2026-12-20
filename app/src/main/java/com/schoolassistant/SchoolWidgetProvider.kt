@@ -109,13 +109,21 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         leftTimerLabel = "ДО УРОКА"
                         leftTimer = schedule.timer
                         rightTitle = "ПЕРВЫЙ УРОК"
-                        rightSubject = lessons.firstOrNull()?.subject ?: "Расписание не заполнено"
-                        rightMeta = lessons.firstOrNull()?.let { lesson ->
+                        val firstRealIndex = lessons.indices.firstOrNull {
+                            !lessons[it].subject.equals("Нет урока", true) &&
+                                lessons[it].subject != "—" &&
+                                !lessons[it].subject.equals("Пропуск", true)
+                        }
+                        val firstReal = firstRealIndex?.let { lessons[it] }
+                        rightTitle = if (firstRealIndex == null) "СЕГОДНЯ НЕТ УРОКОВ" else "ПЕРВЫЙ УРОК · ${firstRealIndex + 1}"
+                        rightSubject = firstReal?.subject ?: "Сегодня занятий нет"
+                        rightMeta = firstReal?.let { lesson ->
+                            val lessonStart = starts.getOrNull(firstRealIndex!!) ?: LocalTime.of(8, 30)
                             val room = if (lesson.room.isBlank()) "" else " · каб. ${lesson.room}"
-                            "08:30–09:15$room"
+                            "${lessonStart.format(timeFormat)}–${lessonStart.plusMinutes(45).format(timeFormat)}$room"
                         } ?: ""
                         rightHomeworkLabel = "ДОМАШНЕЕ ЗАДАНИЕ"
-                        rightHomework = homeworkFor(lessons.firstOrNull()?.subject)
+                        rightHomework = homeworkFor(firstReal?.subject)
                     }
                     currentNumber != null -> {
                         val index = currentNumber - 1
@@ -148,7 +156,13 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         rightHomework = homeworkFor(next?.subject)
                     }
                     else -> {
-                        val nextLessonNumber = starts.indexOfFirst { now.isBefore(it) } + 1
+                        val nextLessonIndex = lessons.indices.firstOrNull { i ->
+                            now.isBefore(starts[i]) &&
+                                !lessons[i].subject.equals("Нет урока", true) &&
+                                lessons[i].subject != "—" &&
+                                !lessons[i].subject.equals("Пропуск", true)
+                        }
+                        val nextLessonNumber = (nextLessonIndex ?: -1) + 1
                         val isMealBreak = heading == "ЗАВТРАК" || heading.startsWith("ОБЕД")
                         leftTitle = if (isBreak) "СЕЙЧАС · ПЕРЕМЕНА" else heading
                         leftSubject = when {
