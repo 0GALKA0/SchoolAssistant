@@ -31,5 +31,5 @@ object ScheduleTextParser {
             if (subject.length >= 2) return@mapNotNull "$subject / $roomsText"
         }
         if (line.any(Char::isLetter)) line else null
-    }.distinct().take(12)
+    }.take(12)
 }
