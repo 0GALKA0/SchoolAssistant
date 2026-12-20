@@ -67,9 +67,12 @@ object OcrReader {
                 if (column.isNotBlank()) break
             }
             if (column.isBlank()) {
-                val plain = bestPlain
-                error(if (plain.isBlank()) "Текст на фотографии не распознан. Сними расписание прямо сверху, без бликов." else
-                    "Не найден заголовок 9Д. Убедись, что на фото видна верхняя строка с названиями всех классов.")
+                // Do not discard text Tesseract already recognized. The table layout may
+                // prevent hOCR from finding the exact "9Д" label; let the schedule parser
+                // make a best-effort extraction and show the result for manual review.
+                val plain = bestPlain.trim()
+                if (plain.isNotBlank()) return@withContext plain
+                error("Текст на фотографии не распознан. Сними расписание прямо сверху, без бликов, чтобы таблица целиком попадала в кадр.")
             }
             column
         } finally {
