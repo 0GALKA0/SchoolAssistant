@@ -73,11 +73,6 @@ object OcrReader {
                         bestScore = score
                         bestColumn = column
                     }
-                    // A clearly detected row is already better than a speculative AI guess.
-                    if (column.isNotBlank() && confidence >= 55.0 && rowWords >= 3) {
-                        source.recycle()
-                        return@withContext "OCR_9D_ROW: " + column
-                    }
                 }
             }
 
@@ -221,7 +216,7 @@ object OcrReader {
     }
 
     private fun hocrConfidence(hocr: String): Double {
-        val values = Regex("""x_wconf\\s+(\\d+)""").findAll(hocr)
+        val values = Regex("""x_wconf\s+(\d+)""").findAll(hocr)
             .mapNotNull { it.groupValues.getOrNull(1)?.toDoubleOrNull() }
             .toList()
         return if (values.isEmpty()) 0.0 else values.average()
