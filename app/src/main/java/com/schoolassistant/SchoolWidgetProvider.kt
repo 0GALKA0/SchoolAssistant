@@ -168,14 +168,20 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         }
                         val nextLessonNumber = (nextLessonIndex ?: -1) + 1
                         val isMealBreak = heading == "ЗАВТРАК" || heading.startsWith("ОБЕД")
-                        leftTitle = if (isBreak) "СЕЙЧАС · ПЕРЕМЕНА" else heading
+                        leftTitle = when {
+                            heading == "ОКНО" -> "СЕЙЧАС · ОКНО"
+                            isBreak -> "СЕЙЧАС · ПЕРЕМЕНА"
+                            else -> heading
+                        }
                         leftSubject = when {
+                            heading == "ОКНО" -> "Урока нет"
                             heading == "ЗАВТРАК" -> "Завтрак"
                             heading.startsWith("ОБЕД") -> "Обед"
                             isBreak -> "Можно отдохнуть"
                             else -> schedule.subject
                         }
                         leftMeta = when {
+                            heading == "ОКНО" -> "До следующего урока"
                             heading == "ЗАВТРАК" -> "После 2-го урока"
                             heading.startsWith("ОБЕД") -> "После 4-го урока · 15 минут"
                             isBreak -> "Время до следующего занятия"
