@@ -281,7 +281,7 @@ private fun DashboardTile(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(title, color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        Text(subject.ifBlank { "—" }, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+        Text(subject.ifBlank { "—" }, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 3)
         Text(detail.ifBlank { " " }, color = Color(0xFFCAD7E8), fontSize = 11.sp, maxLines = 1)
         Text(time.ifBlank { " " }, color = accent, fontSize = 19.sp, fontWeight = FontWeight.Bold)
     }
