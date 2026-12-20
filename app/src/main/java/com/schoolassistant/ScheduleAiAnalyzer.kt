@@ -23,7 +23,7 @@ object ScheduleAiAnalyzer {
                 // OCR marks an unreadable/empty numbered cell explicitly.
                 // Keep its position as a free period instead of treating it
                 // as a real lesson at 08:30.
-                if (Regex("""(?i)^ПРОВЕРИТЬ УРОК\\s+\\d+$""").matches(subject)) {
+                if (Regex("""(?i)^ПРОВЕРИТЬ УРОК\s+\d+$""").matches(subject)) {
                     Lesson("Нет урока", "")
                 } else {
                     Lesson(subject.ifBlank { "ПРОВЕРИТЬ ЯЧЕЙКУ" }, room)
