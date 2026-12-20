@@ -144,7 +144,9 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                             else -> "Начало в $firstRealTime"
                         }
                         leftTimerLabel = if (firstLessonMissing) "ДО ${firstRealIndex!! + 1} УРОКА" else "ДО УРОКА"
-                        leftTimer = if (previewNextDay) firstRealTime else firstRealStart?.let {\n                            "${java.time.Duration.between(now, it).toMinutes().coerceAtLeast(0)} мин"\n                        } ?: "—"
+                        leftTimer = if (previewNextDay) firstRealTime else firstRealStart?.let {
+                            "${java.time.Duration.between(now, it).toMinutes().coerceAtLeast(0)} мин"
+                        } ?: "—"
                         rightTitle = when (firstRealIndex) {
                             null -> "СЕГОДНЯ НЕТ УРОКОВ"
                             0 -> "ПЕРВЫЙ УРОК"
