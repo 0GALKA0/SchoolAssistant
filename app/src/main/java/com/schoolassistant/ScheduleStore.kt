@@ -73,6 +73,25 @@ object ScheduleStore {
             ?: if (date == LocalDate.now()) prefs.getString(KEY_HOMEWORK, "").orEmpty() else ""
     }
 
+    fun homeworkForSubject(
+        context: Context,
+        date: LocalDate = LocalDate.now(),
+        subject: String
+    ): String {
+        val all = homework(context, date)
+        if (all.isBlank()) return "Для «$subject» заданий нет"
+        val wanted = normalizeSubject(subject)
+        val matches = all.lines().filter { line ->
+            val clean = line.removePrefix("•").trim()
+            val title = clean.substringBefore(":").trim()
+            title.isNotBlank() && normalizeSubject(title) == wanted
+        }
+        return matches.joinToString("\\n").ifBlank { "Для «$subject» заданий нет" }
+    }
+
+    private fun normalizeSubject(value: String): String =
+        value.lowercase().replace('ё', 'е').filter { it.isLetterOrDigit() }
+
     fun setHomework(context: Context, value: String, date: LocalDate = LocalDate.now()) {
         context.getSharedPreferences(PREFS, 0).edit()
             .putString(KEY_HOMEWORK_DATE_PREFIX + date.toString(), value)
