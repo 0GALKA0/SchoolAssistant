@@ -11,8 +11,9 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="ПОНЕДЕЛЬНИК · 9Д"
-        android:textColor="#FFFFB56B"
+        android:textColor="#FFFFC58A"
         android:textStyle="bold"
+        android:letterSpacing="0.04"
         android:textSize="10sp"
         android:maxLines="1" />
 
@@ -20,7 +21,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="7dp"
         android:orientation="horizontal"
         android:baselineAligned="false">
 
@@ -30,7 +31,7 @@
             android:layout_weight="1"
             android:layout_marginEnd="4dp"
             android:orientation="vertical"
-            android:padding="9dp"
+            android:padding="10dp"
             android:background="@drawable/widget_card">
 
             <TextView
@@ -40,6 +41,7 @@
                 android:text="СЕЙЧАС · 1 УРОК"
                 android:textColor="#FFFFC58A"
                 android:textStyle="bold"
+                android:letterSpacing="0.035"
                 android:textSize="9sp"
                 android:maxLines="1"
                 android:ellipsize="end" />
@@ -48,20 +50,20 @@
                 android:id="@+id/widget_left_subject"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="6dp"
                 android:text="Предмет"
                 android:textColor="#FFFFFFFF"
                 android:textStyle="bold"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:maxLines="3" />
 
             <TextView
                 android:id="@+id/widget_left_meta"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:text="Кабинет · 08:30–09:15"
-                android:textColor="#FFD3DDED"
+                android:textColor="#FFD8E4F4"
                 android:textSize="9sp"
                 android:maxLines="2"
                 android:ellipsize="end" />
@@ -69,16 +71,16 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginTop="7dp"
-                android:layout_marginBottom="6dp"
-                android:background="#447E91AA" />
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="7dp"
+                android:background="#558EA9C8" />
 
             <TextView
                 android:id="@+id/widget_left_timer_label"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="ДО ЗВОНКА"
-                android:textColor="#FFB9CBE5"
+                android:textColor="#FFBED0E7"
                 android:textStyle="bold"
                 android:textSize="8sp" />
 
@@ -89,7 +91,7 @@
                 android:text="18 мин"
                 android:textColor="#FFFFFFFF"
                 android:textStyle="bold"
-                android:textSize="23sp"
+                android:textSize="24sp"
                 android:maxLines="1" />
         </LinearLayout>
 
@@ -99,7 +101,7 @@
             android:layout_weight="1"
             android:layout_marginStart="4dp"
             android:orientation="vertical"
-            android:padding="9dp"
+            android:padding="10dp"
             android:background="@drawable/widget_card">
 
             <TextView
@@ -109,6 +111,7 @@
                 android:text="ПОТОМ · 2 УРОК"
                 android:textColor="#FFFFC58A"
                 android:textStyle="bold"
+                android:letterSpacing="0.035"
                 android:textSize="9sp"
                 android:maxLines="1"
                 android:ellipsize="end" />
@@ -117,20 +120,20 @@
                 android:id="@+id/widget_right_subject"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
+                android:layout_marginTop="6dp"
                 android:text="Следующий предмет"
                 android:textColor="#FFFFFFFF"
                 android:textStyle="bold"
-                android:textSize="14sp"
+                android:textSize="15sp"
                 android:maxLines="3" />
 
             <TextView
                 android:id="@+id/widget_right_meta"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:text="09:25–10:10 · каб. 205"
-                android:textColor="#FFD3DDED"
+                android:textColor="#FFD8E4F4"
                 android:textSize="9sp"
                 android:maxLines="2"
                 android:ellipsize="end" />
@@ -138,9 +141,9 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:layout_marginTop="7dp"
-                android:layout_marginBottom="6dp"
-                android:background="#447E91AA" />
+                android:layout_marginTop="8dp"
+                android:layout_marginBottom="7dp"
+                android:background="#558EA9C8" />
 
             <TextView
                 android:id="@+id/widget_homework_label"
@@ -156,10 +159,10 @@
                 android:id="@+id/widget_homework"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:text="Задание из МЭШ"
                 android:textColor="#FFFFFFFF"
-                android:textSize="9sp"
+                android:textSize="10sp"
                 android:maxLines="4"
                 android:ellipsize="end" />
         </LinearLayout>
@@ -169,16 +172,16 @@
         android:id="@+id/widget_meal"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:paddingTop="5dp"
-        android:paddingBottom="5dp"
+        android:layout_marginTop="6dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
         android:background="@drawable/widget_card"
-        android:text="ЗАВТРАК ПОСЛЕ 2 УРОКА"
+        android:text="🍽  ЗАВТРАК ПОСЛЕ 2 УРОКА"
         android:textColor="#FFFFD39B"
         android:textStyle="bold"
-        android:textSize="9sp"
+        android:textSize="10sp"
         android:maxLines="1"
         android:ellipsize="end"
         android:visibility="gone" />
@@ -187,16 +190,16 @@
         android:id="@+id/widget_bus"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="5dp"
-        android:paddingStart="8dp"
-        android:paddingEnd="8dp"
-        android:paddingTop="5dp"
-        android:paddingBottom="5dp"
+        android:layout_marginTop="6dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="7dp"
+        android:paddingBottom="7dp"
         android:background="@drawable/widget_card"
-        android:text="АВТОБУС · Почта → Автостанция Истра"
+        android:text="🚌  АВТОБУС · Почта → Автостанция Истра"
         android:textColor="#FFFFC58A"
         android:textStyle="bold"
-        android:textSize="9sp"
+        android:textSize="10sp"
         android:maxLines="1"
         android:ellipsize="end"
         android:visibility="gone" />
