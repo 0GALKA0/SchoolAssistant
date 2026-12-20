@@ -33,26 +33,26 @@ object MeshRepository {
             }
             val profileJson = JSONObject(profileResponse.second)
             val children = profileJson.optJSONArray("children") ?: JSONArray()
-            check(children.length() > 0) {
-                "МЭШ не вернула список учеников. Проверь, что в аккаунте Госуслуг есть доступ к школьному профилю."
+            val childProfiles = (0 until children.length()).mapNotNull { children.optJSONObject(it) }
+            // Parent account: select the child whose class is exactly 9Д.
+            val student = childProfiles.firstOrNull {
+                normalizeClass(it.optString("class_name")) == "9д"
             }
-
-            // Never silently select a sibling or a parent profile: the requested
-            // student is specifically class 9Д.
-            val student = (0 until children.length())
-                .mapNotNull { children.optJSONObject(it) }
-                .firstOrNull { normalizeClass(it.optString("class_name")) == "9д" }
-                ?: run {
-                    val classes = (0 until children.length())
-                        .mapNotNull { children.optJSONObject(it)?.optString("class_name") }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                    error(
-                        if (classes.isEmpty()) "В профиле МЭШ не найден класс ученика."
-                        else "В аккаунте МЭШ не найден класс 9Д. Доступные классы: ${classes.joinToString()}."
-                    )
-                }
-            val studentId = student.optLong("id", 0L)
+            // Student account: some portal profiles expose the student as "profile"
+            // rather than in "children". Use it only when the role explicitly says student.
+            val ownProfile = profileJson.optJSONObject("profile")
+            val selectedStudent = student ?: ownProfile?.takeIf {
+                it.optString("type").equals("student", ignoreCase = true)
+            }
+            if (selectedStudent == null) {
+                val classes = childProfiles.map { it.optString("class_name") }
+                    .filter { it.isNotBlank() }.distinct()
+                error(
+                    if (classes.isEmpty()) "В профиле МЭШ не найден ученик класса 9Д."
+                    else "В аккаунте МЭШ не найден класс 9Д. Доступные классы: ${classes.joinToString()}."
+                )
+            }
+            val studentId = selectedStudent.optLong("id", 0L)
             check(studentId > 0L) { "МЭШ не вернула ID ученика 9Д." }
 
             val query = "student_id=$studentId&from=$date&to=$date&sort_column=date&sort_direction=asc"
