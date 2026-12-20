@@ -175,7 +175,6 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                             }
                         }
                         ScheduleStore.saveLessons(activity, lessons)
-                        breakfast.toIntOrNull()?.let { ScheduleStore.setBreakfastMinutes(activity, it) }
                         WidgetUpdater.update(activity)
                         notice = "Расписание сохранено."
                     },
