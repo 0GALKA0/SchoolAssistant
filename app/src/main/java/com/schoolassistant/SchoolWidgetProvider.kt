@@ -218,6 +218,21 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                 views.setViewVisibility(R.id.widget_meal, if (mealText == null) View.GONE else View.VISIBLE)
                 if (mealText != null) views.setTextViewText(R.id.widget_meal, mealText)
 
+                val firstArrivalIndex = lessons.indices.firstOrNull { i ->
+                    !lessons[i].subject.equals("Нет урока", true) &&
+                        lessons[i].subject != "—" &&
+                        !lessons[i].subject.equals("Пропуск", true)
+                }
+                val arrivalText = firstArrivalIndex?.let { index ->
+                    "ПРИЙТИ К ${index + 1} УРОКУ · ${starts[index].format(timeFormat)}"
+                }
+                val showArrival = beforeSchool && arrivalText != null
+                views.setViewVisibility(
+                    R.id.widget_arrival,
+                    if (showArrival) View.VISIBLE else View.GONE
+                )
+                if (showArrival) views.setTextViewText(R.id.widget_arrival, arrivalText)
+
                 val bus = ScheduleStore.nextBus(context)
                 views.setViewVisibility(R.id.widget_bus, if (beforeSchool) View.VISIBLE else View.GONE)
                 if (beforeSchool) {
