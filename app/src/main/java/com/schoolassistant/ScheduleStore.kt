@@ -86,7 +86,7 @@ object ScheduleStore {
             val title = clean.substringBefore(":").trim()
             title.isNotBlank() && normalizeSubject(title) == wanted
         }
-        return matches.joinToString("\\n").ifBlank { "Для «$subject» заданий нет" }
+        return matches.joinToString(System.lineSeparator()).ifBlank { "Для «$subject» заданий нет" }
     }
 
     private fun normalizeSubject(value: String): String =
