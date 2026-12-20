@@ -65,7 +65,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                     val parsed = ScheduleTextParser.toLessonLines(raw)
                     if (parsed.isNotEmpty()) {
                         schedule = parsed.joinToString("\n")
-                        notice = "Столбец 9Д найден. Проверь предметы и кабинеты, затем нажми «Сохранить»."
+                        notice = "Строка 9Д найдена. Проверь предметы и кабинеты, затем нажми «Сохранить»."
                     } else {
                         notice = "Текст найден, но не удалось выделить уроки. Попробуй фото чётче или внеси строки вручную."
                         schedule = raw.lines().filter { it.isNotBlank() }.take(12).joinToString("\n")
@@ -131,7 +131,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
 
             SectionTitle("РАСПИСАНИЕ ПО ФОТО")
             Text(
-                "Класс: 9 «Д». Выбери фотографию общего расписания школы. После распознавания проверь, что выбраны именно уроки 9 «Д».",
+                "Класс: 9 «Д». Выбери фотографию общего расписания школы. После распознавания приложение найдёт строку 9Д слева и прочитает уроки по горизонтали под номерами уроков.",
                 color = Color(0xFFB9C7DF), fontSize = 12.sp
             )
             Button(
