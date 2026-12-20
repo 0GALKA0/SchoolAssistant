@@ -96,7 +96,7 @@ object OcrReader {
         if (hocr.isBlank()) return ""
         val document = Jsoup.parse(hocr)
         val words = document.select("span.ocrx_word").mapNotNull { element ->
-            val match = Regex("""bbox\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)""")
+            val match = Regex("""bbox\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)""")
                 .find(element.attr("title")) ?: return@mapNotNull null
             val nums = match.groupValues.drop(1).mapNotNull(String::toIntOrNull)
             if (nums.size != 4) return@mapNotNull null
@@ -140,7 +140,7 @@ object OcrReader {
                     targetMark = mark
                 }
                 val token = one
-                if (Regex("""\\d{1,2}[а-я]""").matches(token)) {
+                if (Regex("""\d{1,2}[а-я]""").matches(token)) {
                     marks.add(ClassMark(line[i].centerY, line[i].centerX, lineIndex))
                 }
             }
@@ -180,11 +180,11 @@ object OcrReader {
                 val cell = rowWords.filter { it.centerX in left..right }
                     .sortedWith(compareBy<Word> { it.centerY }.thenBy { it.left })
                     .joinToString(" ") { it.text }
-                    .replace(Regex("""\\s+"""), " ")
+                    .replace(Regex("""\s+"""), " ")
                     .trim()
                 cell.takeIf { it.isNotBlank() }?.let { number to it }
             }.sortedBy { it.first }
-            if (lessons.isNotEmpty()) return lessons.joinToString("\\n") { it.second }
+            if (lessons.isNotEmpty()) return lessons.joinToString("\n") { it.second }
         }
 
         // Fallback for photos where the lesson-number header was not recognized.
@@ -192,7 +192,7 @@ object OcrReader {
             .filter { it.centerY in top..bottom && it.centerX > targetRow.x + lineHeight / 2 }
             .sortedWith(compareBy<Word> { it.centerY }.thenBy { it.left })
             .joinToString(" ") { it.text }
-            .replace(Regex("""\\s+"""), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
     }
 
