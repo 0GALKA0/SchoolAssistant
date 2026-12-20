@@ -51,29 +51,20 @@ object OcrReader {
         try {
             if (!api.init(root.absolutePath, "rus")) error("Не удалось запустить распознавание русского текста")
             api.setImage(bitmap)
-            // Try multiple page layouts: timetable grids are often mis-segmented by AUTO.
-            var column = ""
-            var bestPlain = ""
-            val modes = listOf(
-                TessBaseAPI.PageSegMode.PSM_AUTO,
-                TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT,
-                TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK
-            )
-            for (mode in modes) {
-                api.setPageSegMode(mode)
-                val plainAttempt = api.getUTF8Text().orEmpty()
-                if (plainAttempt.length > bestPlain.length) bestPlain = plainAttempt
-                column = extractClassColumn(api.getHOCRText(0).orEmpty(), "9д")
-                if (column.isNotBlank()) break
-            }
+            // Two layout attempts are enough for most timetable photos.
+            // Avoid running plain-text OCR on every pass: it is expensive and often redundant.
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
+            var column = extractClassColumn(api.getHOCRText(0).orEmpty(), "9д")
             if (column.isBlank()) {
-                // Do not discard text Tesseract already recognized. The table layout may
-                // prevent hOCR from finding the exact "9Д" label; let the schedule parser
-                // make a best-effort extraction and show the result for manual review.
-                val plain = bestPlain.trim()
-                if (plain.isNotBlank()) return@withContext "OCR_FULL_TABLE: " + plain
-                error("Текст на фотографии не распознан. Сними расписание прямо сверху, без бликов, чтобы таблица целиком попадала в кадр.")
+                api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
+                column = extractClassColumn(api.getHOCRText(0).orEmpty(), "9д")
             }
+            if (column.isNotBlank()) return@withContext "OCR_9D_ROW: " + column
+
+            // Only request the full text once, as a fallback for manual correction / AI parsing.
+            val plain = api.getUTF8Text().orEmpty().trim()
+            if (plain.isNotBlank()) return@withContext "OCR_FULL_TABLE: " + plain
+            error("Текст на фотографии не распознан. Сними расписание прямо сверху, без бликов, чтобы таблица целиком попадала в кадр.")
             "OCR_9D_ROW: " + column
         } finally {
             api.recycle()
