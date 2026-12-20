@@ -58,11 +58,11 @@ object OcrReader {
                 val prepared = prepareForOcr(source, mode)
                 lastBitmap?.recycle()
                 lastBitmap = prepared
-                api.setImage(prepared)
                 for (pageMode in listOf(
                     TessBaseAPI.PageSegMode.PSM_AUTO,
                     TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
                 )) {
+                    api.setImage(prepared)
                     api.setPageSegMode(pageMode)
                     val hocr = api.getHOCRText(0).orEmpty()
                     val column = extractClassColumn(hocr, "9д", prepared, api)
@@ -202,8 +202,8 @@ object OcrReader {
                     api.setImage(cellBitmap)
                     api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
                     api.getUTF8Text().orEmpty()
-                        .replace(Regex("""[\\r\\n]+"""), " ")
-                        .replace(Regex("""\\s+"""), " ")
+                        .replace(Regex("""[\r\n]+"""), " ")
+                        .replace(Regex("""\s+"""), " ")
                         .trim()
                 } finally {
                     cellBitmap.recycle()
