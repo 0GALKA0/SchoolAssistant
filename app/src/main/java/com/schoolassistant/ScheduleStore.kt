@@ -114,8 +114,30 @@ object ScheduleStore {
         WidgetUpdater.update(context)
     }
 
-    fun nextBus(context: Context, now: LocalTime = LocalTime.now()): BusInfo? =
-        BusScheduleRepository.next(context, now)
+    fun nextBus(context: Context, now: LocalTime = LocalTime.now()): BusInfo? {
+        val todayLessons = lessons(context, LocalDate.now())
+        val firstRealIndex = todayLessons.indices.firstOrNull { index ->
+            val subject = todayLessons[index].subject
+            !subject.equals("Нет урока", true) &&
+                subject != "—" &&
+                !subject.equals("Пропуск", true)
+        }
+        val firstLessonStart = if (firstRealIndex == null) {
+            LocalTime.of(8, 30)
+        } else {
+            var start = LocalTime.of(8, 30)
+            for (index in 0 until firstRealIndex) {
+                val pause = when (index) {
+                    1 -> breakfastMinutes(context)
+                    3 -> 15
+                    else -> 10
+                }
+                start = start.plusMinutes(45L + pause)
+            }
+            start
+        }
+        return BusScheduleRepository.next(context, now, firstLessonStart)
+    }
 
     fun busTimetableText(context: Context) = BusScheduleRepository.timetable(context)
 
