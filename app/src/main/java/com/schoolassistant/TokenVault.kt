@@ -16,13 +16,13 @@ object TokenVault {
     private const val PREFS = "mesh_secure_storage"
     private const val VALUE = "encrypted_tokens"
 
-    data class Tokens(val access: String, val refresh: String = "")
+    data class Tokens(val access: String, val refresh: String = "", val profileId: String = "")
 
     fun hasTokens(context: Context): Boolean = read(context) != null
 
-    fun save(context: Context, access: String, refresh: String = "") {
+    fun save(context: Context, access: String, refresh: String = "", profileId: String = "") {
         require(access.isNotBlank())
-        val plain = JSONObject().put("access", access).put("refresh", refresh).toString()
+        val plain = JSONObject().put("access", access).put("refresh", refresh).put("profileId", profileId).toString()
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
         val encrypted = cipher.doFinal(plain.toByteArray(Charsets.UTF_8))
@@ -42,7 +42,7 @@ object TokenVault {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
         val json = JSONObject(String(cipher.doFinal(encrypted), Charsets.UTF_8))
-        Tokens(json.getString("access"), json.optString("refresh"))
+        Tokens(json.getString("access"), json.optString("refresh"), json.optString("profileId"))
     }.getOrNull()
 
     fun clear(context: Context) {
