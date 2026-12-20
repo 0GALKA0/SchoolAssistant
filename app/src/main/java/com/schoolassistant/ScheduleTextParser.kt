@@ -16,15 +16,19 @@ object ScheduleTextParser {
         if (line.length < 3) return@mapNotNull null
         if (headings.any { line.lowercase().startsWith(it) }) return@mapNotNull null
 
-        val room = roomPattern.find(line)
-        if (room != null) {
-            val subject = line.removeRange(room.range).trim(' ', '-', '—', '|', ':')
-            if (subject.length >= 2) return@mapNotNull "$subject / ${room.groupValues[1]}"
+        val rooms = roomPattern.findAll(line).map { it.groupValues[1] }.distinct().toList()
+        if (rooms.isNotEmpty()) {
+            val subject = roomPattern.replace(line, " ")
+                .replace(Regex("""[,;/]+\s*$"""), "")
+                .replace(Regex("""\s+"""), " ")
+                .trim(' ', '-', '—', '|', ':', ',', ';')
+            if (subject.length >= 2) return@mapNotNull "$subject / ${rooms.joinToString(", ")}"
         }
-        val trailing = trailingRoom.matchEntire(line)
+        val trailing = Regex("""^(.+?)\s+(\d{2,4}(?:\s*[,;/]\s*\d{2,4})+|\d{2,4})$""").matchEntire(line)
         if (trailing != null) {
             val subject = trailing.groupValues[1].trim()
-            if (subject.length >= 2) return@mapNotNull "$subject / ${trailing.groupValues[2]}"
+            val roomsText = trailing.groupValues[2].replace(Regex("""\s*[,;/]\s*"""), ", ")
+            if (subject.length >= 2) return@mapNotNull "$subject / $roomsText"
         }
         if (line.any(Char::isLetter)) line else null
     }.distinct().take(12)
