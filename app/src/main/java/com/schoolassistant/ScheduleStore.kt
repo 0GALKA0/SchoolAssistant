@@ -121,8 +121,12 @@ object ScheduleStore {
 
     fun busScheduleUpdated(context: Context) = BusScheduleRepository.updated(context)
 
-    fun widgetSchedule(context: Context, now: LocalTime = LocalTime.now()): WidgetSchedule {
-        val ls = lessons(context)
+    fun widgetSchedule(
+        context: Context,
+        now: LocalTime = LocalTime.now(),
+        date: LocalDate = LocalDate.now()
+    ): WidgetSchedule {
+        val ls = lessons(context, date)
         if (ls.isEmpty()) return WidgetSchedule(
             "РАСПИСАНИЕ", "Добавь уроки", "", "—", "Пока пусто", "", "—",
             "Открой приложение и добавь расписание"
