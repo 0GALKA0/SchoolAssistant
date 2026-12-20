@@ -53,7 +53,6 @@ object OcrReader {
             // Try two independent image preparations and two page layouts. This helps
             // with pale print, shadows and tables whose grid confuses automatic layout.
             var bestColumn = ""
-            var bestHocr = ""
             var bestScore = -1.0
             for (mode in 0..1) {
                 val prepared = prepareForOcr(source, mode)
@@ -73,7 +72,6 @@ object OcrReader {
                     if (score > bestScore) {
                         bestScore = score
                         bestColumn = column
-                        bestHocr = hocr
                     }
                     // A clearly detected row is already better than a speculative AI guess.
                     if (column.isNotBlank() && confidence >= 55.0 && rowWords >= 3) {
@@ -261,7 +259,6 @@ object OcrReader {
         // Otsu threshold separates printed characters from a light or colored background.
         val pixels = IntArray(width * height)
         scaled.getPixels(pixels, 0, width, 0, 0, width, height)
-        scaled.recycle()
         val histogram = IntArray(256)
         for (pixel in pixels) {
             val gray = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
@@ -289,14 +286,13 @@ object OcrReader {
                 threshold = i
             }
         }
-        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         for (i in pixels.indices) {
             val pixel = pixels[i]
             val gray = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
             pixels[i] = if (gray > threshold) Color.WHITE else Color.BLACK
         }
-        output.setPixels(pixels, 0, width, 0, 0, width, height)
-        return output
+        scaled.setPixels(pixels, 0, width, 0, 0, width, height)
+        return scaled
     }
 
     private fun decodeScaled(context: Context, uri: Uri): Bitmap? {
