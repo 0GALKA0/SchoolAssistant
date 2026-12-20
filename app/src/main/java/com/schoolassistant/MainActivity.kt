@@ -17,6 +17,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -122,12 +124,27 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
         onPrimary = navy, onBackground = Color.White, onSurface = Color.White
     )) {
         Column(
-            Modifier.fillMaxSize().background(navy).verticalScroll(rememberScrollState()).padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            Modifier.fillMaxSize()
+                .background(Brush.verticalGradient(listOf(Color(0xFF081326), navy, Color(0xFF142747))))
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text("SCHOOL ASSISTANT", color = Color.White, fontSize = 23.sp)
-            Text("Школьный помощник", color = Color(0xFFB9C7DF))
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(listOf(Color(0xFF24446D), Color(0xFF172943))),
+                        RoundedCornerShape(28.dp)
+                    )
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text("SCHOOL ASSISTANT  ·  9Д", color = Color(0xFFFFB36B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text("Твой школьный\\nпомощник", color = Color.White, fontSize = 29.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                Text("Расписание, МЭШ, автобус и ИИ — в одном месте", color = Color(0xFFD0DCEC), fontSize = 12.sp)
+            }
             InfoCard("СЕГОДНЯ", ScheduleStore.status(activity))
+            AiAssistantPanel(activity)
 
             SectionTitle("РАСПИСАНИЕ ПО ФОТО")
             Text(
@@ -256,13 +273,18 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, color = Color(0xFFFFA044), fontSize = 12.sp)
+    Text(text, color = Color(0xFFFFB36B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
 }
 
 @Composable
 private fun InfoCard(title: String, body: String) {
     Column(
-        Modifier.fillMaxWidth().background(Color(0xFF1C2B49), RoundedCornerShape(22.dp)).padding(18.dp)
+        Modifier.fillMaxWidth()
+            .background(
+                Brush.linearGradient(listOf(Color(0xFF213653), Color(0xFF172943))),
+                RoundedCornerShape(22.dp)
+            )
+            .padding(18.dp)
     ) {
         SectionTitle(title)
         Spacer(Modifier.height(8.dp))
