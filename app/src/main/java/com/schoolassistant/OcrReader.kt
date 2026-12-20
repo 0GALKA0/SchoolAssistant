@@ -154,14 +154,44 @@ object OcrReader {
         val top = previous?.let { (it + targetRow.y) / 2 } ?: targetRow.y - lineHeight * 2
         val bottom = next?.let { (it + targetRow.y) / 2 } ?: targetRow.y + lineHeight * 2
 
-        // Collect all cells to the right of the 9Д label within this class row.
+        // Locate the numbered lesson header immediately above the class rows.
+        // Each number defines a horizontal cell; return one lesson per line.
+        val headerCandidates = sortedLines.withIndex()
+            .filter { it.index < targetRow.lineIndex }
+            .mapNotNull { (index, line) ->
+                val numbers = line.mapNotNull { word ->
+                    normalize(word.text).toIntOrNull()?.takeIf { it in 1..12 }
+                        ?.let { it to word.centerX }
+                }.distinctBy { it.first }.sortedBy { it.first }
+                if (numbers.size >= 2) Triple(index, line, numbers) else null
+            }
+        val lessonHeader = headerCandidates.maxByOrNull { it.first }
+        if (lessonHeader != null) {
+            val centers = lessonHeader.third.sortedBy { it.second }
+            val bounds = centers.mapIndexed { index, (_, x) ->
+                val left = if (index == 0) Int.MIN_VALUE else (centers[index - 1].second + x) / 2
+                val right = if (index == centers.lastIndex) Int.MAX_VALUE else (x + centers[index + 1].second) / 2
+                Triple(centers[index].first, left, right)
+            }
+            val rowWords = words.filter {
+                it.centerY in top..bottom && it.centerX > targetRow.x + lineHeight / 2
+            }
+            val lessons = bounds.mapNotNull { (number, left, right) ->
+                val cell = rowWords.filter { it.centerX in left..right }
+                    .sortedWith(compareBy<Word> { it.centerY }.thenBy { it.left })
+                    .joinToString(" ") { it.text }
+                    .replace(Regex("""\\s+"""), " ")
+                    .trim()
+                cell.takeIf { it.isNotBlank() }?.let { number to it }
+            }.sortedBy { it.first }
+            if (lessons.isNotEmpty()) return lessons.joinToString("\\n") { it.second }
+        }
+
+        // Fallback for photos where the lesson-number header was not recognized.
         return words.asSequence()
             .filter { it.centerY in top..bottom && it.centerX > targetRow.x + lineHeight / 2 }
             .sortedWith(compareBy<Word> { it.centerY }.thenBy { it.left })
-            .groupBy { word -> (word.centerY - top) / max(1, lineHeight) }
-            .toSortedMap()
-            .values
-            .joinToString(" ") { row -> row.joinToString(" ") { it.text } }
+            .joinToString(" ") { it.text }
             .replace(Regex("""\\s+"""), " ")
             .trim()
     }
