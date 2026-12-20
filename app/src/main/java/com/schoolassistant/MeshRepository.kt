@@ -3,94 +3,103 @@ package com.schoolassistant
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
+/**
+ * Read-only client for the MySchool (Moscow Region) family mobile API.
+ * The user authenticates in the official ESIA flow; this app never asks for
+ * a Gosuslugi password or stores it.
+ */
 object MeshRepository {
-    private const val API = "https://api.myschool.mosreg.ru/"
+    private const val API = "https://authedu.mosreg.ru/api/"
+    private const val SUBSYSTEM = "familymp"
+    private val displayDate = DateTimeFormatter.ofPattern("dd.MM.yyyy")
 
     suspend fun syncHomework(context: Context, date: LocalDate = LocalDate.now()): String =
         withContext(Dispatchers.IO) {
-            val token = TokenVault.read(context)?.access ?: error("Сначала подключи МЭШ через Госуслуги")
+            val stored = TokenVault.read(context)
+                ?: error("Сначала подключи МЭШ через Госуслуги.")
+            val token = stored.access.removePrefix("Bearer ").trim()
+            check(token.isNotBlank()) { "Сессия МЭШ пустая. Подключи Госуслуги заново." }
+
             val profileResponse = request("family/mobile/v1/profile", token)
             check(profileResponse.first in 200..299) {
-                if (profileResponse.first == 401) "Сессия Госуслуг истекла. Подключи МЭШ заново."
-                else "Портал «Моя школа» не принял сессию (HTTP ${profileResponse.first})."
+                apiError("профиль", profileResponse.first, profileResponse.second)
             }
             val profileJson = JSONObject(profileResponse.second)
-            val profile = profileJson.optJSONObject("profile")
-                ?: profileJson.optJSONObject("payload")?.optJSONObject("profile")
-                ?: profileJson.optJSONObject("data")
-                ?: profileJson
-            val studentId = findStudentId(profileJson)
-            check(studentId > 0L) { "В профиле не найден ID ученика. Проверь, что в Госуслугах привязан ученик и школа." }
+            val children = profileJson.optJSONArray("children") ?: JSONArray()
+            check(children.length() > 0) {
+                "МЭШ не вернула список учеников. Проверь, что в аккаунте Госуслуг есть доступ к школьному профилю."
+            }
 
-            val path = "family/mobile/v1/homeworks?student_id=$studentId&from=$date&to=$date&sort_column=date&sort_direction=asc"
-            val homeworkResponse = request(path, token)
+            // Never silently select a sibling or a parent profile: the requested
+            // student is specifically class 9Д.
+            val student = (0 until children.length())
+                .mapNotNull { children.optJSONObject(it) }
+                .firstOrNull { normalizeClass(it.optString("class_name")) == "9д" }
+                ?: run {
+                    val classes = (0 until children.length())
+                        .mapNotNull { children.optJSONObject(it)?.optString("class_name") }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    error(
+                        if (classes.isEmpty()) "В профиле МЭШ не найден класс ученика."
+                        else "В аккаунте МЭШ не найден класс 9Д. Доступные классы: ${classes.joinToString()}."
+                    )
+                }
+            val studentId = student.optLong("id", 0L)
+            check(studentId > 0L) { "МЭШ не вернула ID ученика 9Д." }
+
+            val query = "student_id=$studentId&from=$date&to=$date&sort_column=date&sort_direction=asc"
+            val homeworkResponse = request("family/mobile/v1/homeworks/short?$query", token)
             check(homeworkResponse.first in 200..299) {
-                if (homeworkResponse.first == 401) "Сессия истекла. Переподключи Госуслуги."
-                else "Не удалось получить домашние задания (HTTP ${homeworkResponse.first})."
+                apiError("домашние задания", homeworkResponse.first, homeworkResponse.second)
             }
 
             val root = JSONObject(homeworkResponse.second)
             val payload = root.optJSONArray("payload")
                 ?: root.optJSONObject("payload")?.optJSONArray("homeworks")
-                ?: root.optJSONArray("homeworks")
-                ?: root.optJSONArray("items")
-                ?: error("Портал вернул неизвестный формат домашних заданий")
+                ?: error("МЭШ вернула неизвестный формат домашних заданий.")
             val lines = buildList {
                 for (i in 0 until payload.length()) {
                     val item = payload.optJSONObject(i) ?: continue
+                    val taskDate = item.optString("date").take(10)
+                    if (taskDate.isNotBlank() && taskDate != date.toString()) continue
+
                     val subject = item.optString("subject_name")
                         .ifBlank { item.optJSONObject("subject")?.optString("name").orEmpty() }
                         .ifBlank { "Предмет" }
-                    val task = item.optString("homework")
-                        .ifBlank { item.optString("description") }
+                    val task = item.optString("description")
+                        .ifBlank { item.optString("homework") }
                         .ifBlank { item.optString("text") }
-                    val taskDate = item.optString("date").take(10)
-                    if (task.isNotBlank() && (taskDate.isBlank() || taskDate == date.toString())) {
-                        add("$subject: $task")
-                    }
+                        .trim()
+                    if (task.isNotBlank()) add("$subject: $task")
                 }
-            }
-            val displayDate = date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
-            val result = if (lines.isEmpty()) "На $displayDate заданий нет"
-                else lines.joinToString("\n") { "• $it" }
+            }.distinct()
+
+            val shownDate = date.format(displayDate)
+            val result = if (lines.isEmpty()) "На $shownDate заданий нет"
+            else lines.joinToString("\n") { "• $it" }
             ScheduleStore.setHomework(context, result, date)
             result
         }
 
-    private fun findStudentId(json: JSONObject): Long {
-        val keys = listOf("student_id", "studentId", "person_id", "personId", "id")
-        fun scan(value: JSONObject, depth: Int): Long {
-            if (depth > 4) return 0L
-            for (key in keys) {
-                val id = value.optLong(key, 0L)
-                if (id > 0L) return id
-            }
-            val nestedKeys = listOf("profile", "payload", "data", "student", "person", "user")
-            for (key in nestedKeys) {
-                val nested = value.optJSONObject(key) ?: continue
-                val found = scan(nested, depth + 1)
-                if (found > 0L) return found
-            }
-            return 0L
-        }
-        return scan(json, 0)
-    }
+    private fun normalizeClass(value: String): String =
+        value.lowercase().replace('ё', 'е').replace(Regex("[\\s\\"'«»]"), "")
 
     private fun request(path: String, token: String): Pair<Int, String> {
         val connection = (URL(API + path).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 15000
-            readTimeout = 20000
-            setRequestProperty("Accept", "application/json")
+            readTimeout = 25000
+            setRequestProperty("Accept", "application/json, text/plain, */*")
             setRequestProperty("auth-token", token)
-            setRequestProperty("Authorization", "Bearer $token")
-            setRequestProperty("X-Mes-Subsystem", "familymp")
+            setRequestProperty("X-Mes-Subsystem", SUBSYSTEM)
             setRequestProperty("Client-Type", "diary-mobile")
         }
         return try {
@@ -101,5 +110,11 @@ object MeshRepository {
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun apiError(section: String, code: Int, body: String): String = when (code) {
+        401 -> "Сессия МЭШ истекла или токен не принят. Нажми «Переподключить МЭШ» и войди через Госуслуги заново."
+        403 -> "МЭШ отказала в доступе к разделу «$section» (403). Проверь права школьного профиля."
+        else -> "Не удалось получить $section из МЭШ (HTTP $code). ${body.take(180)}"
     }
 }
