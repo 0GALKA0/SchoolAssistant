@@ -155,7 +155,7 @@ object ScheduleStore {
             }
         }
         fun roomText(lesson: Lesson) =
-            if (lesson.room.isBlank()) "Кабинет не указан" else "Каб. ${lesson.room}"
+            if (lesson.room.isBlank()) "Кабинет не указан" else "Кабинет ${lesson.room}"
         fun remaining(until: LocalTime) = Duration.between(now, until).toMinutes().coerceAtLeast(0)
         fun nextIndex(after: Int) = realIndices.firstOrNull { it > after }
         fun nextValues(index: Int?): Triple<String, String, String> {
