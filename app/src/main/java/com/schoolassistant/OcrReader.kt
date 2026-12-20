@@ -45,30 +45,62 @@ object OcrReader {
         }
 
         val source = decodeScaled(context, uri) ?: error("Не удалось прочитать фотографию")
-        val bitmap = prepareForOcr(source)
-        if (bitmap !== source) source.recycle()
         val api = TessBaseAPI()
+        var lastBitmap: Bitmap? = null
         try {
             if (!api.init(root.absolutePath, "rus")) error("Не удалось запустить распознавание русского текста")
-            api.setImage(bitmap)
-            // Two layout attempts are enough for most timetable photos.
-            // Avoid running plain-text OCR on every pass: it is expensive and often redundant.
-            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
-            var column = extractClassColumn(api.getHOCRText(0).orEmpty(), "9д")
-            if (column.isBlank()) {
-                api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT)
-                column = extractClassColumn(api.getHOCRText(0).orEmpty(), "9д")
-            }
-            if (column.isNotBlank()) return@withContext "OCR_9D_ROW: " + column
 
-            // Only request the full text once, as a fallback for manual correction / AI parsing.
+            // Try two independent image preparations and two page layouts. This helps
+            // with pale print, shadows and tables whose grid confuses automatic layout.
+            var bestColumn = ""
+            var bestHocr = ""
+            var bestScore = -1.0
+            for (mode in 0..1) {
+                val prepared = prepareForOcr(source, mode)
+                lastBitmap?.recycle()
+                lastBitmap = prepared
+                api.setImage(prepared)
+                for (pageMode in listOf(
+                    TessBaseAPI.PageSegMode.PSM_AUTO,
+                    TessBaseAPI.PageSegMode.PSM_SPARSE_TEXT
+                )) {
+                    api.setPageSegMode(pageMode)
+                    val hocr = api.getHOCRText(0).orEmpty()
+                    val column = extractClassColumn(hocr, "9д")
+                    val confidence = hocrConfidence(hocr)
+                    val rowWords = column.split(Regex("\\s+")).count { it.length > 1 }
+                    val score = if (column.isNotBlank()) 1000.0 + rowWords * 8.0 + confidence else confidence
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestColumn = column
+                        bestHocr = hocr
+                    }
+                    // A clearly detected row is already better than a speculative AI guess.
+                    if (column.isNotBlank() && confidence >= 55.0 && rowWords >= 3) {
+                        source.recycle()
+                        return@withContext "OCR_9D_ROW: " + column
+                    }
+                }
+            }
+
+            if (bestColumn.isNotBlank()) {
+                source.recycle()
+                return@withContext "OCR_9D_ROW: " + bestColumn
+            }
+
+            // Keep the full-table fallback for difficult photos, but never pretend
+            // that a missing 9Д row was successfully extracted.
+            val fallbackBitmap = lastBitmap ?: prepareForOcr(source, 0)
+            api.setImage(fallbackBitmap)
+            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
             val plain = api.getUTF8Text().orEmpty().trim()
+            source.recycle()
             if (plain.isNotBlank()) return@withContext "OCR_FULL_TABLE: " + plain
-            error("Текст на фотографии не распознан. Сними расписание прямо сверху, без бликов, чтобы таблица целиком попадала в кадр.")
-            "OCR_9D_ROW: " + column
+            error("Не удалось найти строку 9Д. Проверь, чтобы вся таблица была в кадре, текст был резким, а фотография снята прямо сверху.")
         } finally {
             api.recycle()
-            bitmap.recycle()
+            lastBitmap?.recycle()
+            if (!source.isRecycled) source.recycle()
         }
     }
 
@@ -190,26 +222,80 @@ object OcrReader {
             .trim()
     }
 
-    private fun prepareForOcr(source: Bitmap): Bitmap {
+    private fun hocrConfidence(hocr: String): Double {
+        val values = Regex("""x_wconf\\s+(\\d+)""").findAll(hocr)
+            .mapNotNull { it.groupValues.getOrNull(1)?.toDoubleOrNull() }
+            .toList()
+        return if (values.isEmpty()) 0.0 else values.average()
+    }
+
+    /** mode 0: grayscale + contrast; mode 1: grayscale + Otsu binarization. */
+    private fun prepareForOcr(source: Bitmap, mode: Int): Bitmap {
         val scale = (3000f / max(source.width, source.height)).coerceAtMost(2.0f).coerceAtLeast(1f)
         val width = (source.width * scale).toInt().coerceAtLeast(1)
         val height = (source.height * scale).toInt().coerceAtLeast(1)
-        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(output)
-        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        val matrix = ColorMatrix().apply {
-            setSaturation(0f)
-            val contrast = 1.35f
-            val offset = 128f * (1f - contrast)
-            set(floatArrayOf(
-                contrast,0f,0f,0f,offset,
-                0f,contrast,0f,0f,offset,
-                0f,0f,contrast,0f,offset,
-                0f,0f,0f,1f,0f
-            ))
+        val scaled = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Canvas(scaled).drawBitmap(
+            source, null, Rect(0, 0, width, height),
+            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        )
+        if (mode == 0) {
+            val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val matrix = ColorMatrix().apply {
+                setSaturation(0f)
+                val contrast = 1.45f
+                val offset = 128f * (1f - contrast)
+                set(floatArrayOf(
+                    contrast,0f,0f,0f,offset,
+                    0f,contrast,0f,0f,offset,
+                    0f,0f,contrast,0f,offset,
+                    0f,0f,0f,1f,0f
+                ))
+            }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { colorFilter = ColorMatrixColorFilter(matrix) }
+            Canvas(output).drawBitmap(scaled, 0f, 0f, paint)
+            scaled.recycle()
+            return output
         }
-        paint.colorFilter = ColorMatrixColorFilter(matrix)
-        canvas.drawBitmap(source, null, Rect(0, 0, width, height), paint)
+
+        // Otsu threshold separates printed characters from a light or colored background.
+        val pixels = IntArray(width * height)
+        scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+        scaled.recycle()
+        val histogram = IntArray(256)
+        for (pixel in pixels) {
+            val gray = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
+            histogram[gray]++
+        }
+        val total = pixels.size.toDouble()
+        var sum = 0.0
+        for (i in histogram.indices) sum += i * histogram[i]
+        var backgroundWeight = 0.0
+        var backgroundSum = 0.0
+        var bestVariance = -1.0
+        var threshold = 160
+        for (i in histogram.indices) {
+            backgroundWeight += histogram[i]
+            if (backgroundWeight == 0.0) continue
+            val foregroundWeight = total - backgroundWeight
+            if (foregroundWeight == 0.0) break
+            backgroundSum += i * histogram[i]
+            val meanBackground = backgroundSum / backgroundWeight
+            val meanForeground = (sum - backgroundSum) / foregroundWeight
+            val variance = backgroundWeight * foregroundWeight *
+                (meanBackground - meanForeground) * (meanBackground - meanForeground)
+            if (variance > bestVariance) {
+                bestVariance = variance
+                threshold = i
+            }
+        }
+        val output = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        for (i in pixels.indices) {
+            val pixel = pixels[i]
+            val gray = (Color.red(pixel) * 299 + Color.green(pixel) * 587 + Color.blue(pixel) * 114) / 1000
+            pixels[i] = if (gray > threshold) Color.WHITE else Color.BLACK
+        }
+        output.setPixels(pixels, 0, width, 0, 0, width, height)
         return output
     }
 
