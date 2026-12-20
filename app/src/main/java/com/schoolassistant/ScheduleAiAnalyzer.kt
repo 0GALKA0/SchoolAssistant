@@ -96,7 +96,8 @@ object ScheduleAiAnalyzer {
                 generationMs = measureTimeMillis {
                     activeConversation.sendMessageAsync(prompt).collect { chunk -> response.append(chunk.toString()) }
                 }
-                val parsed = measureTimeMillis { parseLessons(response.toString()) }.let { parseMs = it; parseLessons(response.toString()) }
+                lateinit var parsed: List<Lesson>
+                parseMs = measureTimeMillis { parsed = parseLessons(response.toString()) }
                 lastReport = "Загрузка модели: ${downloadMs} мс; инициализация: ${engineInitMs} мс; ответ ИИ: ${generationMs} мс; разбор: ${parseMs} мс"
                 parsed
             } finally {
