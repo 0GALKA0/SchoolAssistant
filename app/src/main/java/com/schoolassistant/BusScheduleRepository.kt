@@ -31,8 +31,19 @@ object BusScheduleRepository {
             val start = routeMatch.range.last + 1
             val end = routeMatches.getOrNull(index + 1)?.range?.first ?: text.length
             val segment = text.substring(start, end)
-            val heading = segment.substringBefore(timePattern.find(segment)?.value ?: "\u0000")
-            if (!heading.contains("Автостанция Истра", ignoreCase = true)) return@forEachIndexed
+            val firstTime = timePattern.find(segment)?.value
+            val heading = segment.substringBefore(firstTime ?: "\u0000").trim()
+            val normalizedHeading = heading
+                .replace('—', '-')
+                .replace('–', '-')
+                .replace(Regex("""\s+"""), " ")
+
+            // The stop page lists buses in both directions. Keep only routes
+            // whose destination is the Istra bus station, plus the ring route.
+            val isRingRoute = normalizedHeading.contains("кольцевой", ignoreCase = true)
+            val destination = normalizedHeading.substringAfterLast(" - ", "")
+            val goesToBusStation = destination.contains("Автостанция Истра", ignoreCase = true)
+            if (!isRingRoute && !goesToBusStation) return@forEachIndexed
 
             val route = routeMatch.groupValues[1]
             timePattern.findAll(segment).forEach { time ->
@@ -42,7 +53,7 @@ object BusScheduleRepository {
 
         val unique = departures.distinct().sortedBy { LocalTime.parse(it.second, format) }
         check(unique.isNotEmpty()) {
-            "На остановке «Почта» не найдены отправления в сторону Автостанции Истра"
+            "На остановке «Почта» не найдены рейсы в сторону Автостанции Истра"
         }
 
         val packed = unique.joinToString(";") { "${it.first}|${it.second}" }
@@ -56,6 +67,9 @@ object BusScheduleRepository {
 
     fun next(context: Context, now: LocalTime = LocalTime.now()): BusInfo? {
         if (!now.isBefore(LocalTime.of(8, 30))) return null
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Never show yesterday's cached departure as if it were today's bus.
+        if (prefs.getString(KEY_DATE, null) != LocalDate.now().toString()) return null
         val departures = readDepartures(context)
         val next = departures
             .filter { it.second.isAfter(now) && it.second.isBefore(LocalTime.of(8, 30)) }
@@ -81,7 +95,8 @@ object BusScheduleRepository {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val date = prefs.getString(KEY_DATE, null) ?: return "Расписание ещё не загружено"
         val millis = prefs.getLong(KEY_UPDATED, 0L)
-        return if (millis == 0L) "Дата расписания: $date"
-        else "Обновлено: $date, ${java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(millis))}"
+        val freshness = if (date == LocalDate.now().toString()) "На сегодня" else "Устарело: $date"
+        return if (millis == 0L) freshness
+        else "$freshness · обновлено: " + java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(millis))
     }
 }
