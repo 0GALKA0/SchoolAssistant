@@ -207,13 +207,9 @@ object OcrReader {
             if (lessons.isNotEmpty()) return lessons.joinToString("\n") { it.second }
         }
 
-        // Fallback for photos where the lesson-number header was not recognized.
-        return words.asSequence()
-            .filter { it.centerY in top..bottom && it.centerX > targetRow.x + lineHeight / 2 }
-            .sortedWith(compareBy<Word> { it.centerY }.thenBy { it.left })
-            .joinToString(" ") { it.text }
-            .replace(Regex("""\s+"""), " ")
-            .trim()
+        // Without reliable numbered cell boundaries we refuse to merge the
+        // whole row into one guessed lesson.
+        return ""
     }
 
     private fun hocrConfidence(hocr: String): Double {
