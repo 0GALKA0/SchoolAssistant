@@ -117,7 +117,7 @@ object ScheduleAiAnalyzer {
             val parts = line.split("/", limit = 2)
             val subject = parts.firstOrNull()?.trim().orEmpty()
             if (subject.length < 2) null else Lesson(subject, parts.getOrElse(1) { "" }.trim())
-        }.distinctBy { it.subject.lowercase() to it.room }.take(12)
+        }.take(12)
     }
 
     private fun parseLessons(raw: String): List<Lesson> {
