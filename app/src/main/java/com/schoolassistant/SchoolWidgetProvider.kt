@@ -129,36 +129,28 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                     beforeSchool || previewNextDay -> {
                         val firstReal = firstRealIndex?.let { lessons[it] }
                         val firstRealTime = firstRealStart?.format(timeFormat) ?: "—"
-                        val nextRealIndex = firstRealIndex?.let { firstIndex ->
-                            ((firstIndex + 1) until lessons.size).firstOrNull { i ->
-                                !lessons[i].subject.equals("Нет урока", true) &&
-                                    lessons[i].subject != "—" &&
-                                    !lessons[i].subject.equals("Пропуск", true)
-                            }
-                        }
-                        val nextReal = nextRealIndex?.let { lessons[it] }
-                        val nextRealStart = nextRealIndex?.let { starts.getOrNull(it) }
                         leftTitle = if (previewNextDay) "ЗАВТРА · ПЕРВЫЙ УРОК" else "ДО НАЧАЛА УРОКОВ"
                         leftSubject = firstReal?.subject ?: "Занятий нет"
                         leftMeta = firstReal?.let { lesson ->
                             val room = if (lesson.room.isBlank()) "Кабинет не указан" else "Кабинет ${lesson.room}"
                             "$room · $firstRealTime–${firstRealStart?.plusMinutes(45)?.format(timeFormat) ?: "—"}"
                         } ?: "Расписание свободное"
-                        leftTimerLabel = if (firstRealIndex != null && firstRealIndex > 0) {
-                            "ДО ${firstRealIndex + 1} УРОКА"
-                        } else "ДО НАЧАЛА"
+                        leftTimerLabel = when {
+                            previewNextDay -> "ПЕРВЫЙ УРОК В"
+                            firstRealIndex != null && firstRealIndex > 0 -> "ДО ${firstRealIndex + 1} УРОКА"
+                            else -> "ДО НАЧАЛА"
+                        }
                         leftTimer = if (previewNextDay) firstRealTime else firstRealStart?.let {
                             "${java.time.Duration.between(now, it).toMinutes().coerceAtLeast(0)} мин"
                         } ?: "—"
-                        rightTitle = if (nextReal == null) "ДОМАШНЕЕ ЗАДАНИЕ" else "СЛЕДУЮЩИЙ УРОК"
-                        rightSubject = nextReal?.subject ?: if (firstReal == null) "Сегодня занятий нет" else "Других уроков сегодня нет"
-                        rightMeta = nextReal?.let { lesson ->
-                            val lessonStart = nextRealStart ?: LocalTime.of(8, 30)
-                            val room = if (lesson.room.isBlank()) "Кабинет не указан" else "Кабинет ${lesson.room}"
-                            "$room · ${lessonStart.format(timeFormat)}–${lessonStart.plusMinutes(45).format(timeFormat)}"
-                        } ?: ""
-                        rightHomeworkLabel = "ДОМАШНЕЕ ЗАДАНИЕ"
-                        rightHomework = homeworkFor(nextReal?.subject ?: firstReal?.subject)
+
+                        // Before the school day starts, show homework for the first
+                        // actual lesson instead of previewing the second lesson.
+                        rightTitle = "ДОМАШНЕЕ ЗАДАНИЕ"
+                        rightSubject = firstReal?.subject ?: "Сегодня занятий нет"
+                        rightMeta = firstRealIndex?.let { "К ${it + 1} УРОКУ" } ?: ""
+                        rightHomeworkLabel = "ЗАДАНИЕ"
+                        rightHomework = homeworkFor(firstReal?.subject)
                     }
                     currentNumber != null -> {
                         val index = currentNumber - 1
@@ -260,11 +252,13 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                 )
                 if (showArrival) views.setTextViewText(R.id.widget_arrival, arrivalText)
 
-                val bus = ScheduleStore.nextBus(context)
+                // The bus cutoff follows the first real lesson, including
+                // days when lesson 1 is absent and the first class starts later.
+                val bus = firstRealStart?.let { BusScheduleRepository.next(context, now, it) }
                 views.setViewVisibility(R.id.widget_bus, if (beforeSchool) View.VISIBLE else View.GONE)
                 if (beforeSchool) {
                     views.setTextViewText(R.id.widget_bus,
-                        if (bus != null) "АВТОБУС ${bus.route} · ${bus.departure} · Почта → Автостанция"
+                        if (bus != null) "АВТОБУС ${bus.route} · ${bus.departure} · Почта → Автостанция Истра"
                         else "АВТОБУС · Почта → Автостанция Истра")
                     val busIntent = PendingIntent.getActivity(context, 73,
                         Intent(Intent.ACTION_VIEW, Uri.parse(BusScheduleRepository.URL)),
