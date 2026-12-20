@@ -91,14 +91,14 @@ object ScheduleStore {
         subject: String
     ): String {
         val all = homework(context, date)
-        if (all.isBlank()) return "Для «$subject» заданий нет"
+        if (all.isBlank()) return ""
         val wanted = normalizeSubject(subject)
         val matches = all.lines().filter { line ->
             val clean = line.removePrefix("•").trim()
             val title = clean.substringBefore(":").trim()
             title.isNotBlank() && normalizeSubject(title) == wanted
         }
-        return matches.joinToString(System.lineSeparator()).ifBlank { "Для «$subject» заданий нет" }
+        return matches.joinToString(System.lineSeparator())
     }
 
     private fun normalizeSubject(value: String): String =
