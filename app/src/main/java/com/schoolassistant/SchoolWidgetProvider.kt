@@ -144,7 +144,7 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                             else -> "Начало в $firstRealTime"
                         }
                         leftTimerLabel = if (firstLessonMissing) "ДО ${firstRealIndex!! + 1} УРОКА" else "ДО УРОКА"
-                        leftTimer = if (previewNextDay) firstRealTime else schedule.timer
+                        leftTimer = if (previewNextDay) firstRealTime else firstRealStart?.let {\n                            "${java.time.Duration.between(now, it).toMinutes().coerceAtLeast(0)} мин"\n                        } ?: "—"
                         rightTitle = when (firstRealIndex) {
                             null -> "СЕГОДНЯ НЕТ УРОКОВ"
                             0 -> "ПЕРВЫЙ УРОК"
@@ -153,7 +153,7 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         rightSubject = firstReal?.subject ?: "Сегодня занятий нет"
                         rightMeta = firstReal?.let { lesson ->
                             val lessonStart = starts.getOrNull(firstRealIndex!!) ?: LocalTime.of(8, 30)
-                            val room = if (lesson.room.isBlank()) "" else " · Кабинет ${lesson.room}"
+                            val room = if (lesson.room.isBlank()) " · Кабинет не указан" else " · Кабинет ${lesson.room}"
                             "${lessonStart.format(timeFormat)}–${lessonStart.plusMinutes(45).format(timeFormat)}$room"
                         } ?: ""
                         rightHomeworkLabel = "ДОМАШНЕЕ ЗАДАНИЕ"
@@ -183,7 +183,7 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         rightSubject = next?.subject ?: "Больше уроков нет"
                         rightMeta = if (next != null) {
                             val nextStart = starts.getOrNull(nextIndex!!)
-                            val room = if (next.room.isBlank()) "" else " · Кабинет ${next.room}"
+                            val room = if (next.room.isBlank()) " · Кабинет не указан" else " · Кабинет ${next.room}"
                             nextStart?.let { "${it.format(timeFormat)}–${it.plusMinutes(45).format(timeFormat)}$room" } ?: room
                         } else ""
                         rightHomeworkLabel = "ДОМАШНЕЕ ЗАДАНИЕ"
