@@ -75,7 +75,7 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                 val heading = schedule.heading
                 val currentNumber = Regex("(?:УРОК\\s*(\\d+)|(\\d+)\\s+УРОК)").find(heading)
                     ?.let { (it.groupValues[1].ifBlank { it.groupValues[2] }).toIntOrNull() }
-                val isFinished = heading == "НА СЕГОДНЯ ВСЁ"
+                val isFinished = !previewNextDay && heading == "НА СЕГОДНЯ ВСЁ"
                 val beforeSchool = displayDate == todayDate && now.isBefore(LocalTime.of(8, 30))
                 val isBreak = currentNumber == null && !isFinished && !beforeSchool &&
                     heading != "РАСПИСАНИЕ"
