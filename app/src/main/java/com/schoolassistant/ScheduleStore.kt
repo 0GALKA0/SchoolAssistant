@@ -23,6 +23,7 @@ data class BusInfo(val route: String, val departure: String, val note: String)
 object ScheduleStore {
     private const val PREFS = "school_assistant"
     private const val KEY_LESSONS = "lessons"
+    private const val KEY_LESSONS_DAY_PREFIX = "lessons_day_"
     private const val KEY_BUS = "bus_time"
     private const val KEY_BREAKFAST = "breakfast_minutes"
     private const val KEY_HOMEWORK = "homework"
@@ -35,20 +36,31 @@ object ScheduleStore {
     const val BUS_TO = "Автостанция Истра"
 
 
-    fun saveLessons(context: Context, lessons: List<Lesson>) {
-        context.getSharedPreferences(PREFS, 0).edit()
-            .putString(KEY_LESSONS, lessons.joinToString("\n") {
-                it.subject.replace("|", " ") + "|" + it.room.replace("|", " ")
-            }).apply()
+    fun saveLessons(
+        context: Context,
+        lessons: List<Lesson>,
+        date: LocalDate = LocalDate.now()
+    ) {
+        val encoded = lessons.joinToString("\n") {
+            it.subject.replace("|", " ") + "|" + it.room.replace("|", " ")
+        }
+        val editor = context.getSharedPreferences(PREFS, 0).edit()
+            .putString(KEY_LESSONS_DAY_PREFIX + date.dayOfWeek.value, encoded)
+        if (date == LocalDate.now()) editor.putString(KEY_LESSONS, encoded)
+        editor.apply()
         WidgetUpdater.update(context)
     }
 
-    fun lessons(context: Context): List<Lesson> =
-        context.getSharedPreferences(PREFS, 0).getString(KEY_LESSONS, "").orEmpty()
-            .lines().filter { it.isNotBlank() }.map {
-                val p = it.split("|", limit = 2)
-                Lesson(p[0], p.getOrElse(1) { "" })
-            }
+    fun lessons(context: Context, date: LocalDate = LocalDate.now()): List<Lesson> {
+        val prefs = context.getSharedPreferences(PREFS, 0)
+        val dayKey = KEY_LESSONS_DAY_PREFIX + date.dayOfWeek.value
+        val saved = prefs.getString(dayKey, null)
+            ?: if (date.dayOfWeek == LocalDate.now().dayOfWeek) prefs.getString(KEY_LESSONS, null) else null
+        return saved.orEmpty().lines().filter { it.isNotBlank() }.map {
+            val p = it.split("|", limit = 2)
+            Lesson(p[0], p.getOrElse(1) { "" })
+        }
+    }
 
     fun busTime(context: Context) =
         context.getSharedPreferences(PREFS, 0).getString(KEY_BUS, "") ?: ""
