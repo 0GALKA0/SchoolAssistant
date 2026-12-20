@@ -189,6 +189,24 @@
         android:visibility="gone" />
 
     <TextView
+        android:id="@+id/widget_arrival"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="5dp"
+        android:paddingStart="10dp"
+        android:paddingEnd="10dp"
+        android:paddingTop="6dp"
+        android:paddingBottom="6dp"
+        android:background="@drawable/widget_card"
+        android:text="ПРИЙТИ К 1 УРОКУ · 08:30"
+        android:textColor="#FFFFD39B"
+        android:textStyle="bold"
+        android:textSize="9sp"
+        android:maxLines="1"
+        android:ellipsize="end"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/widget_bus"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
