@@ -75,6 +75,9 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                 }
 
                 val homework = ScheduleStore.homework(context).ifBlank { "На сегодня заданий пока нет" }
+                fun homeworkFor(subject: String?): String =
+                    if (subject.isNullOrBlank()) homework
+                    else ScheduleStore.homeworkForSubject(context, LocalDate.now(), subject)
                 val leftTitle: String
                 val leftSubject: String
                 val leftMeta: String
@@ -112,7 +115,7 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                             "08:30–09:15$room"
                         } ?: ""
                         rightHomeworkLabel = "ДОМАШНЕЕ ЗАДАНИЕ"
-                        rightHomework = homework
+                        rightHomework = homeworkFor(lessons.firstOrNull()?.subject)
                     }
                     currentNumber != null -> {
                         val index = currentNumber - 1
@@ -135,7 +138,7 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                             nextStart?.let { "${it.format(timeFormat)}–${it.plusMinutes(45).format(timeFormat)}$room" } ?: room
                         } else "Сегодня больше уроков нет"
                         rightHomeworkLabel = if (next != null) "ДЗ К СЛЕДУЮЩЕМУ УРОКУ" else "ДОМАШНЕЕ ЗАДАНИЕ НА СЕГОДНЯ"
-                        rightHomework = homework
+                        rightHomework = homeworkFor(next?.subject)
                     }
                     else -> {
                         val nextLessonNumber = starts.indexOfFirst { now.isBefore(it) } + 1
@@ -159,7 +162,7 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         rightSubject = schedule.nextSubject
                         rightMeta = listOf(schedule.nextTime, schedule.nextRoom).filter { it.isNotBlank() && it != "—" }.joinToString(" · ")
                         rightHomeworkLabel = if (isMealBreak) "ДОМАШНЕЕ ЗАДАНИЕ К СЛЕДУЮЩЕМУ УРОКУ" else "ДОМАШНЕЕ ЗАДАНИЕ"
-                        rightHomework = homework
+                        rightHomework = homeworkFor(schedule.nextSubject)
                     }
                 }
 
