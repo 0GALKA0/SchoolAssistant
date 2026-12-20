@@ -104,9 +104,10 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                     }
                     beforeSchool -> {
                         leftTitle = "ДО НАЧАЛА УРОКОВ"
-                        leftSubject = "Первый звонок"
-                        leftMeta = "Начало в 08:30"
-                        leftTimerLabel = "ДО УРОКА"
+                        val firstLessonMissing = schedule.subject == "Первого урока нет"
+                        leftSubject = if (firstLessonMissing) "Первого урока нет" else "Первый звонок"
+                        leftMeta = if (firstLessonMissing) "Следующий урок в ${schedule.nextTime}" else "Начало в 08:30"
+                        leftTimerLabel = if (firstLessonMissing) "ДО СЛЕДУЮЩЕГО УРОКА" else "ДО УРОКА"
                         leftTimer = schedule.timer
                         val firstRealIndex = lessons.indices.firstOrNull {
                             !lessons[it].subject.equals("Нет урока", true) &&
@@ -114,7 +115,11 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                                 !lessons[it].subject.equals("Пропуск", true)
                         }
                         val firstReal = firstRealIndex?.let { lessons[it] }
-                        rightTitle = if (firstRealIndex == null) "СЕГОДНЯ НЕТ УРОКОВ" else "ПЕРВЫЙ УРОК · ${firstRealIndex + 1}"
+                        rightTitle = when (firstRealIndex) {
+                            null -> "СЕГОДНЯ НЕТ УРОКОВ"
+                            0 -> "ПЕРВЫЙ УРОК"
+                            else -> "СЛЕДУЮЩИЙ УРОК · ${firstRealIndex + 1}"
+                        }
                         rightSubject = firstReal?.subject ?: "Сегодня занятий нет"
                         rightMeta = firstReal?.let { lesson ->
                             val lessonStart = starts.getOrNull(firstRealIndex!!) ?: LocalTime.of(8, 30)
