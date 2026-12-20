@@ -42,19 +42,19 @@ object ScheduleAiAnalyzer {
             var generationMs = 0L
             var parseMs = 0L
 
-            val model = File(appContext.filesDir, MODEL_FILE)
-            if (!model.exists() || model.length() != EXPECTED_MODEL_BYTES) {
-                downloadMs = measureTimeMillis { downloadModel(appContext, model) }
-            }
-
-            // OCR has already isolated the 9Д row. Parse that structured text locally;
-            // invoke Qwen only when the deterministic parser cannot extract any lessons.
+            // OCR has already isolated the 9Д row. Parse it locally before touching
+            // the 614 MB model file: normal timetable photos should not need Qwen at all.
             if (ocrText.startsWith("OCR_9D_ROW:")) {
                 val direct = parseOcrRow(ocrText.substringAfter("OCR_9D_ROW:").trim())
                 if (direct.isNotEmpty()) {
-                    lastReport = "Загрузка модели: ${downloadMs} мс; ИИ: не запускался; быстрый разбор строки 9Д: менее 1 мс"
+                    lastReport = "ИИ не запускался; модель не загружалась; строка 9Д разобрана локально"
                     return@withLock direct
                 }
+            }
+
+            val model = File(appContext.filesDir, MODEL_FILE)
+            if (!model.exists() || model.length() != EXPECTED_MODEL_BYTES) {
+                downloadMs = measureTimeMillis { downloadModel(appContext, model) }
             }
 
             val activeEngine = engine ?: run {
