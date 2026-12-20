@@ -195,13 +195,15 @@ object OcrReader {
             val rowWords = words.filter {
                 it.centerY in top..bottom && it.centerX > targetRow.x + lineHeight / 2
             }
-            val lessons = bounds.mapNotNull { (number, left, right) ->
+            val lessons = bounds.map { (number, left, right) ->
                 val cell = rowWords.filter { it.centerX in left..right }
                     .sortedWith(compareBy<Word> { it.centerY }.thenBy { it.left })
                     .joinToString(" ") { it.text }
                     .replace(Regex("""\s+"""), " ")
                     .trim()
-                cell.takeIf { it.isNotBlank() }?.let { number to it }
+                // Keep the numbered slot even when its cell is empty: otherwise
+                // every lesson after a missing first/second lesson shifts left.
+                number to cell.ifBlank { "Нет урока" }
             }.sortedBy { it.first }
             if (lessons.isNotEmpty()) return lessons.joinToString("\n") { it.second }
         }
