@@ -159,7 +159,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                 ) {
                     OutlinedButton(onClick = {
                         scheduleDate = scheduleDate.minusDays(1)
-                        schedule = ScheduleStore.lessons(activity, scheduleDate).joinToString("\\n") {
+                        schedule = ScheduleStore.lessons(activity, scheduleDate).joinToString("\n") {
                             it.subject + if (it.room.isBlank()) "" else " / " + it.room
                         }
                         notice = ""
@@ -170,7 +170,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                     }
                     OutlinedButton(onClick = {
                         scheduleDate = scheduleDate.plusDays(1)
-                        schedule = ScheduleStore.lessons(activity, scheduleDate).joinToString("\\n") {
+                        schedule = ScheduleStore.lessons(activity, scheduleDate).joinToString("\n") {
                             it.subject + if (it.room.isBlank()) "" else " / " + it.room
                         }
                         notice = ""
@@ -178,7 +178,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                 }
                 OutlinedButton(onClick = {
                     scheduleDate = LocalDate.now()
-                    schedule = ScheduleStore.lessons(activity, scheduleDate).joinToString("\\n") {
+                    schedule = ScheduleStore.lessons(activity, scheduleDate).joinToString("\n") {
                         it.subject + if (it.room.isBlank()) "" else " / " + it.room
                     }
                     notice = ""
