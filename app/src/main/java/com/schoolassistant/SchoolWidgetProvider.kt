@@ -127,8 +127,8 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         } ?: schedule.room
                         leftTimerLabel = "ДО ЗВОНКА"
                         leftTimer = schedule.timer
-                        rightTitle = if (next == null) "ПОСЛЕДНИЙ УРОК" else "ПОТОМ · ${index + 2} УРОК"
-                        rightSubject = next?.subject ?: "Домой после звонка"
+                        rightTitle = if (next == null) "ДОМОЙ" else "ПОТОМ · ${index + 2} УРОК"
+                        rightSubject = next?.subject ?: "После звонка домой"
                         rightMeta = if (next != null) {
                             val nextStart = starts.getOrNull(index + 1)
                             val room = if (next.room.isBlank()) "" else " · каб. ${next.room}"
@@ -138,15 +138,27 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         rightHomework = homework
                     }
                     else -> {
-                        leftTitle = heading
-                        leftSubject = schedule.subject
-                        leftMeta = schedule.footer
+                        val nextLessonNumber = starts.indexOfFirst { now.isBefore(it) } + 1
+                        val isMealBreak = heading == "ЗАВТРАК" || heading.startsWith("ОБЕД")
+                        leftTitle = if (isBreak) "СЕЙЧАС · ПЕРЕМЕНА" else heading
+                        leftSubject = when {
+                            heading == "ЗАВТРАК" -> "Завтрак"
+                            heading.startsWith("ОБЕД") -> "Обед"
+                            isBreak -> "Можно отдохнуть"
+                            else -> schedule.subject
+                        }
+                        leftMeta = when {
+                            heading == "ЗАВТРАК" -> "После 2-го урока"
+                            heading.startsWith("ОБЕД") -> "После 4-го урока · 15 минут"
+                            isBreak -> "Время до следующего занятия"
+                            else -> schedule.footer
+                        }
                         leftTimerLabel = if (isBreak) "ДО СЛЕДУЮЩЕГО УРОКА" else "ОТСЧЁТ"
                         leftTimer = schedule.timer
-                        rightTitle = "ПОТОМ"
+                        rightTitle = if (nextLessonNumber > 0) "ПОТОМ · $nextLessonNumber УРОК" else "ПОТОМ"
                         rightSubject = schedule.nextSubject
-                        rightMeta = schedule.nextTime
-                        rightHomeworkLabel = "ДОМАШНЕЕ ЗАДАНИЕ"
+                        rightMeta = listOf(schedule.nextTime, schedule.nextRoom).filter { it.isNotBlank() && it != "—" }.joinToString(" · ")
+                        rightHomeworkLabel = if (isMealBreak) "ДОМАШНЕЕ ЗАДАНИЕ К СЛЕДУЮЩЕМУ УРОКУ" else "ДОМАШНЕЕ ЗАДАНИЕ"
                         rightHomework = homework
                     }
                 }
