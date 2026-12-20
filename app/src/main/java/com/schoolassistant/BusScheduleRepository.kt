@@ -15,6 +15,8 @@ object BusScheduleRepository {
     private const val KEY_UPDATED = "route_updated"
     const val URL = "https://rasp.yandex.ru/station/9743168/"
     private val format = DateTimeFormatter.ofPattern("HH:mm")
+    private val BUS_WINDOW_START = LocalTime.of(7, 0)
+    private val BUS_WINDOW_END = LocalTime.of(8, 30)
     private val timePattern = Regex("""(?<!\d)(?:[01]\d|2[0-3]):[0-5]\d(?!\d)""")
     private val routePattern = Regex("""№\s*(\d+[а-яА-Яa-zA-Z]?)""")
 
@@ -69,20 +71,27 @@ object BusScheduleRepository {
         now: LocalTime = LocalTime.now(),
         latestDepartureExclusive: LocalTime = LocalTime.of(8, 30)
     ): BusInfo? {
-        if (!now.isBefore(latestDepartureExclusive)) return null
+        val cutoff = minOf(latestDepartureExclusive, BUS_WINDOW_END)
+        if (!now.isBefore(cutoff)) return null
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // Never show yesterday's cached departure as if it were today's bus.
         if (prefs.getString(KEY_DATE, null) != LocalDate.now().toString()) return null
         val departures = readDepartures(context)
         val next = departures
-            .filter { it.second.isAfter(now) && it.second.isBefore(latestDepartureExclusive) }
+            .filter {
+                !it.second.isBefore(BUS_WINDOW_START) &&
+                    it.second.isAfter(now) &&
+                    it.second.isBefore(cutoff)
+            }
             .minByOrNull { it.second }
             ?: return null
         return BusInfo("№ ${next.first}", next.second.format(format), "Яндекс Расписания")
     }
 
     fun timetable(context: Context): String =
-        readDepartures(context).joinToString(" · ") { "№${it.first} ${it.second.format(format)}" }
+        readDepartures(context)
+            .filter { !it.second.isBefore(BUS_WINDOW_START) && it.second.isBefore(BUS_WINDOW_END) }
+            .joinToString(" · ") { "№${it.first} ${it.second.format(format)}" }
 
     private fun readDepartures(context: Context): List<Pair<String, LocalTime>> {
         val packed = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
