@@ -9,64 +9,110 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.system.measureTimeMillis
 
-/** Offline OCR + local AI timetable interpretation. No school data leaves the phone. */
+/** Offline OCR + local AI timetable interpretation. Reuses one on-device engine. */
 object ScheduleAiAnalyzer {
     private const val MODEL_URL = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
     private const val EXPECTED_MODEL_BYTES = 613722264L
     private const val MODEL_FILE = "Qwen3-0.6B.litertlm"
+    private const val MAX_PROMPT_CHARS = 2500
+
+    private val analysisMutex = Mutex()
+    @Volatile private var engine: Engine? = null
+
+    /** Last diagnostic timings, useful for troubleshooting slow devices. */
+    @Volatile var lastReport: String = "Распознавание ещё не запускалось"
+        private set
 
     suspend fun analyze(context: Context, ocrText: String): List<Lesson> = withContext(Dispatchers.IO) {
         check(ocrText.isNotBlank()) { "На фотографии не удалось распознать текст." }
-        val model = File(context.filesDir, MODEL_FILE)
-        if (!model.exists() || model.length() != EXPECTED_MODEL_BYTES) downloadModel(context, model)
+        analysisMutex.withLock {
+            val appContext = context.applicationContext
+            var downloadMs = 0L
+            var engineInitMs = 0L
+            var generationMs = 0L
+            var parseMs = 0L
 
-        var engine: Engine? = null
-        var conversation: Conversation? = null
-        try {
-            val activeEngine = Engine(EngineConfig(
-                modelPath = model.absolutePath,
-                backend = Backend.CPU(),
-                cacheDir = context.cacheDir.absolutePath
-            ))
-            engine = activeEngine
-            activeEngine.initialize()
-            val activeConversation = activeEngine.createConversation(ConversationConfig(
-                systemInstruction = Contents.of(
-                    "Ты — модуль распознавания школьного расписания. Работай строго по OCR, ничего не выдумывай. " +
-                    "Нужны только уроки класса 9Д. Если вход начинается с OCR_9D_ROW, строка 9Д уже выделена: " +
-                    "разбери её ячейки слева направо. Если вход начинается с OCR_FULL_TABLE, найди точную строку 9Д " +
-                    "или 9 Д и извлеки только её. Предмет и кабинет разделяй. Не угадывай нечитаемые данные. " +
-                    "Ответ всегда только JSON-массив объектов с полями subject и room, например " +
-                    "[{\"subject\":\"Алгебра\",\"room\":\"210\"}]. Если 9Д не найден, верни []. Без Markdown."
-                )
-            ))
-            conversation = activeConversation
-            val prompt = """
-                Разбери школьное расписание с фотографии.
-                1. Нужен только класс 9Д.
-                2. Уроки перечисли по порядку номеров уроков слева направо.
-                3. Сохрани точные названия предметов и кабинетов.
-                4. Не включай заголовки, дни недели, номера классов и пустые ячейки.
-                5. Если OCR не позволяет уверенно прочитать предмет, не додумывай его.
-                6. Верни только JSON-массив [{"subject":"...","room":"..."}].
-                
-                Результат OCR:
-                $ocrText
-            """.trimIndent()
-            val response = StringBuilder()
-            activeConversation.sendMessageAsync(prompt).collect { chunk -> response.append(chunk.toString()) }
-            parseLessons(response.toString())
-        } finally {
-            runCatching { conversation?.close() }
-            runCatching { engine?.close() }
+            val model = File(appContext.filesDir, MODEL_FILE)
+            if (!model.exists() || model.length() != EXPECTED_MODEL_BYTES) {
+                downloadMs = measureTimeMillis { downloadModel(appContext, model) }
+            }
+
+            // OCR has already isolated the 9Д row. Parse that structured text locally;
+            // invoke Qwen only when the deterministic parser cannot extract any lessons.
+            if (ocrText.startsWith("OCR_9D_ROW:")) {
+                val direct = parseOcrRow(ocrText.substringAfter("OCR_9D_ROW:").trim())
+                if (direct.isNotEmpty()) {
+                    lastReport = "Загрузка модели: ${downloadMs} мс; ИИ: не запускался; быстрый разбор строки 9Д: менее 1 мс"
+                    return@withLock direct
+                }
+            }
+
+            val activeEngine = engine ?: run {
+                lateinit var created: Engine
+                engineInitMs = measureTimeMillis {
+                    created = Engine(EngineConfig(
+                        modelPath = model.absolutePath,
+                        backend = Backend.CPU(),
+                        cacheDir = appContext.cacheDir.absolutePath
+                    ))
+                    created.initialize()
+                }
+                engine = created
+                created
+            }
+
+            var conversation: Conversation? = null
+            try {
+                val activeConversation = activeEngine.createConversation(ConversationConfig(
+                    systemInstruction = Contents.of(
+                        "Ты — модуль распознавания школьного расписания. Работай строго по OCR, ничего не выдумывай. " +
+                        "Нужны только уроки класса 9Д. Если вход начинается с OCR_FULL_TABLE, найди точную строку 9Д " +
+                        "или 9 Д и извлеки только её. Предмет и кабинет разделяй. Не угадывай нечитаемые данные. " +
+                        "Ответ всегда только JSON-массив объектов с полями subject и room, например " +
+                        "[{\\"subject\\":\\"Алгебра\\",\\"room\\":\\"210\\"}]. Если 9Д не найден, верни []. Без Markdown."
+                    )
+                ))
+                conversation = activeConversation
+
+                val compactOcr = ocrText.take(MAX_PROMPT_CHARS)
+                val prompt = """
+                    Найди только строку класса 9Д. Перечисли уроки по порядку слева направо.
+                    Сохрани точные названия предметов и кабинеты. Не угадывай нечитаемое.
+                    Верни только JSON-массив [{"subject":"...","room":"..."}].
+                    OCR:
+                    $compactOcr
+                """.trimIndent()
+                val response = StringBuilder()
+                generationMs = measureTimeMillis {
+                    activeConversation.sendMessageAsync(prompt).collect { chunk -> response.append(chunk.toString()) }
+                }
+                val parsed = measureTimeMillis { parseLessons(response.toString()) }.let { parseMs = it; parseLessons(response.toString()) }
+                lastReport = "Загрузка модели: ${downloadMs} мс; инициализация: ${engineInitMs} мс; ответ ИИ: ${generationMs} мс; разбор: ${parseMs} мс"
+                parsed
+            } finally {
+                runCatching { conversation?.close() }
+                // Keep the initialized Engine alive for the next photo.
+            }
         }
+    }
+
+    private fun parseOcrRow(raw: String): List<Lesson> {
+        val lines = ScheduleTextParser.toLessonLines(raw)
+        return lines.mapNotNull { line ->
+            val parts = line.split("/", limit = 2)
+            val subject = parts.firstOrNull()?.trim().orEmpty()
+            if (subject.length < 2) null else Lesson(subject, parts.getOrElse(1) { "" }.trim())
+        }.distinctBy { it.subject.lowercase() to it.room }.take(12)
     }
 
     private fun parseLessons(raw: String): List<Lesson> {
@@ -88,7 +134,7 @@ object ScheduleAiAnalyzer {
                 if (subject.isBlank() || subject.equals("null", true)) continue
                 if (room.equals("null", true) || room == "—") room = ""
                 if (room.isBlank()) {
-                    val split = Regex("""^(.+?)\s*(?:/|каб(?:инет)?\.?\s*)\s*(\d{2,4})$""", RegexOption.IGNORE_CASE).matchEntire(subject)
+                    val split = Regex("""^(.+?)\s*(?:/|каб(?:инет)?\.?\s*)(\d{2,4})$""", RegexOption.IGNORE_CASE).matchEntire(subject)
                     if (split != null) {
                         subject = split.groupValues[1].trim()
                         room = split.groupValues[2]
