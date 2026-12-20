@@ -108,7 +108,6 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         leftMeta = "Начало в 08:30"
                         leftTimerLabel = "ДО УРОКА"
                         leftTimer = schedule.timer
-                        rightTitle = "ПЕРВЫЙ УРОК"
                         val firstRealIndex = lessons.indices.firstOrNull {
                             !lessons[it].subject.equals("Нет урока", true) &&
                                 lessons[it].subject != "—" &&
