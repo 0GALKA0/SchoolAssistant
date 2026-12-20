@@ -14,7 +14,6 @@ import android.widget.RemoteViews
 import java.time.LocalTime
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 class SchoolWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
@@ -39,7 +38,6 @@ class SchoolWidgetProvider : AppWidgetProvider() {
     companion object {
         private const val ACTION_TICK = "com.schoolassistant.WIDGET_TICK"
         private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
-        private val dateFormat = DateTimeFormatter.ofPattern("EEEE · d MMMM", Locale("ru"))
 
         fun updateAll(context: Context, manager: AppWidgetManager, ids: IntArray) {
             ids.forEach { id ->
@@ -68,9 +66,6 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                 val previewNextDay = displayDate.isAfter(todayDate)
                 val schedule = ScheduleStore.widgetSchedule(context, now, displayDate)
                 val lessons = ScheduleStore.lessons(context, displayDate)
-                val today = displayDate.format(dateFormat)
-                    .replaceFirstChar { it.uppercase(Locale("ru")) }
-
                 val heading = schedule.heading
                 val currentNumber = Regex("(?:УРОК\\s*(\\d+)|(\\d+)\\s+УРОК)").find(heading)
                     ?.let { (it.groupValues[1].ifBlank { it.groupValues[2] }).toIntOrNull() }
@@ -148,12 +143,12 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                             previewNextDay -> "Первый урок в $firstRealTime"
                             else -> "Начало в $firstRealTime"
                         }
-                        leftTimerLabel = if (firstLessonMissing) "ДО 2 УРОКА" else "ДО УРОКА"
+                        leftTimerLabel = if (firstLessonMissing) "ДО ${firstRealIndex!! + 1} УРОКА" else "ДО УРОКА"
                         leftTimer = if (previewNextDay) firstRealTime else schedule.timer
                         rightTitle = when (firstRealIndex) {
                             null -> "СЕГОДНЯ НЕТ УРОКОВ"
                             0 -> "ПЕРВЫЙ УРОК"
-                            else -> "ПЕРВЫЙ УРОК · ${firstRealIndex + 1}"
+                            else -> "ПЕРВЫЙ УРОК ДНЯ · ${firstRealIndex + 1}"
                         }
                         rightSubject = firstReal?.subject ?: "Сегодня занятий нет"
                         rightMeta = firstReal?.let { lesson ->
