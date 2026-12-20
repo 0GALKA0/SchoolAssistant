@@ -24,10 +24,19 @@ object MeshRepository {
         withContext(Dispatchers.IO) {
             val stored = TokenVault.read(context)
                 ?: error("Сначала подключи МЭШ через Госуслуги.")
-            val token = stored.access.removePrefix("Bearer ").trim()
+            var token = stored.access.removePrefix("Bearer ").trim()
             check(token.isNotBlank()) { "Сессия МЭШ пустая. Подключи Госуслуги заново." }
 
-            val profileResponse = request("family/mobile/v1/profile", token)
+            fun authenticatedRequest(path: String): Pair<Int, String> {
+                val first = request(path, token)
+                if (first.first != 401) return first
+                val renewed = refreshToken(token) ?: return first
+                token = renewed.removePrefix("Bearer ").trim()
+                TokenVault.save(context, token, stored.refresh)
+                return request(path, token)
+            }
+
+            val profileResponse = authenticatedRequest("family/mobile/v1/profile")
             check(profileResponse.first in 200..299) {
                 apiError("профиль", profileResponse.first, profileResponse.second)
             }
@@ -56,7 +65,7 @@ object MeshRepository {
             check(studentId > 0L) { "МЭШ не вернула ID ученика 9Д." }
 
             val query = "student_id=$studentId&from=$date&to=$date&sort_column=date&sort_direction=asc"
-            val homeworkResponse = request("family/mobile/v1/homeworks/short?$query", token)
+            val homeworkResponse = authenticatedRequest("family/mobile/v1/homeworks/short?$query")
             check(homeworkResponse.first in 200..299) {
                 apiError("домашние задания", homeworkResponse.first, homeworkResponse.second)
             }
@@ -91,6 +100,31 @@ object MeshRepository {
 
     private fun normalizeClass(value: String): String =
         value.lowercase().replace('ё', 'е').filter { it.isLetterOrDigit() }
+
+    private fun refreshToken(currentToken: String): String? {
+        val connection = (URL("https://authedu.mosreg.ru/v2/token/refresh").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 12000
+            readTimeout = 18000
+            setRequestProperty("Accept", "application/json, text/plain, */*")
+            setRequestProperty("Authorization", "Bearer ${currentToken.removePrefix("Bearer ").trim()}")
+        }
+        return try {
+            val code = connection.responseCode
+            if (code !in 200..299) return null
+            val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.trim()
+            if (body.isBlank()) return null
+            val parsed = runCatching {
+                val json = JSONObject(body)
+                json.optString("token").ifBlank { json.optString("access_token") }
+            }.getOrNull().orEmpty()
+            (parsed.ifBlank { body.trim('"') }).takeIf { it.isNotBlank() }
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection.disconnect()
+        }
+    }
 
     private fun request(path: String, token: String): Pair<Int, String> {
         val connection = (URL(API + path).openConnection() as HttpURLConnection).apply {
