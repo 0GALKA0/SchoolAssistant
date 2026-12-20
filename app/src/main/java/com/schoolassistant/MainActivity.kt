@@ -43,8 +43,9 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
     val muted = Color(0xFFB7C6DA)
     val scope = rememberCoroutineScope()
 
+    var scheduleDate by remember { mutableStateOf(LocalDate.now()) }
     var schedule by remember {
-        mutableStateOf(ScheduleStore.lessons(activity).joinToString("\n") {
+        mutableStateOf(ScheduleStore.lessons(activity, scheduleDate).joinToString("\n") {
             it.subject + if (it.room.isBlank()) "" else " / " + it.room
         })
     }
@@ -151,6 +152,37 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
             }
 
             if (selectedTab == 0) FoldSection("РАСПИСАНИЕ", if (schedule.isBlank()) "Не загружено" else "${schedule.lines().count { it.isNotBlank() }} уроков", true, {}, panel, orange) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(onClick = {
+                        scheduleDate = scheduleDate.minusDays(1)
+                        schedule = ScheduleStore.lessons(activity, scheduleDate).joinToString("\\n") {
+                            it.subject + if (it.room.isBlank()) "" else " / " + it.room
+                        }
+                        notice = ""
+                    }, modifier = Modifier.weight(1f)) { Text("←") }
+                    Column(Modifier.weight(3f), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(scheduleDate.format(DateTimeFormatter.ofPattern("EEEE", java.util.Locale("ru"))).replaceFirstChar { it.uppercase(java.util.Locale("ru")) }, color = Color.White, fontWeight = FontWeight.Bold)
+                        Text(scheduleDate.format(DateTimeFormatter.ofPattern("dd.MM.yyyy")), color = muted, fontSize = 11.sp)
+                    }
+                    OutlinedButton(onClick = {
+                        scheduleDate = scheduleDate.plusDays(1)
+                        schedule = ScheduleStore.lessons(activity, scheduleDate).joinToString("\\n") {
+                            it.subject + if (it.room.isBlank()) "" else " / " + it.room
+                        }
+                        notice = ""
+                    }, modifier = Modifier.weight(1f)) { Text("→") }
+                }
+                OutlinedButton(onClick = {
+                    scheduleDate = LocalDate.now()
+                    schedule = ScheduleStore.lessons(activity, scheduleDate).joinToString("\\n") {
+                        it.subject + if (it.room.isBlank()) "" else " / " + it.room
+                    }
+                    notice = ""
+                }, modifier = Modifier.fillMaxWidth()) { Text("Сегодня") }
                 Button(onClick = { photoPicker.launch("image/*") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text(if (busy) "Обработка…" else "Загрузить фото расписания")
                 }
@@ -174,9 +206,9 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                                 else Lesson(subject, parts.getOrElse(1) { "" }.trim())
                             }
                         }
-                        ScheduleStore.saveLessons(activity, lessons)
+                        ScheduleStore.saveLessons(activity, lessons, scheduleDate)
                         WidgetUpdater.update(activity)
-                        notice = "Расписание сохранено."
+                        notice = "Расписание на ${scheduleDate.format(DateTimeFormatter.ofPattern("dd.MM"))} сохранено."
                     },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth()
