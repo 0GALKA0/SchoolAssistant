@@ -9,8 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.SystemClock
+import android.view.View
 import android.widget.RemoteViews
 import java.time.LocalTime
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -18,84 +20,173 @@ class SchoolWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         updateAll(context, manager, ids)
         val intent = Intent(context, SchoolWidgetProvider::class.java).setAction(ACTION_TICK)
-        val pending = PendingIntent.getBroadcast(
-            context, 71, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val pending = PendingIntent.getBroadcast(context, 71, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        alarm.setInexactRepeating(
-            AlarmManager.ELAPSED_REALTIME,
-            SystemClock.elapsedRealtime() + 60_000,
-            60_000,
-            pending
-        )
+        alarm.setInexactRepeating(AlarmManager.ELAPSED_REALTIME,
+            SystemClock.elapsedRealtime() + 60_000, 60_000, pending)
     }
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         if (intent.action == ACTION_TICK) {
             val manager = AppWidgetManager.getInstance(context)
-            updateAll(
-                context,
-                manager,
-                manager.getAppWidgetIds(ComponentName(context, SchoolWidgetProvider::class.java))
-            )
+            updateAll(context, manager,
+                manager.getAppWidgetIds(ComponentName(context, SchoolWidgetProvider::class.java)))
         }
     }
 
     companion object {
         private const val ACTION_TICK = "com.schoolassistant.WIDGET_TICK"
+        private val timeFormat = DateTimeFormatter.ofPattern("HH:mm")
+        private val dateFormat = DateTimeFormatter.ofPattern("EEEE · d MMMM", Locale("ru"))
 
         fun updateAll(context: Context, manager: AppWidgetManager, ids: IntArray) {
             ids.forEach { id ->
                 val views = RemoteViews(context.packageName, R.layout.school_widget)
-                val schedule = ScheduleStore.widgetSchedule(context)
-                val day = java.time.LocalDate.now()
-                    .format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale("ru")))
-                    .replaceFirstChar { it.uppercase(Locale("ru")) }
-                views.setTextViewText(R.id.widget_status, "$day · РАСПИСАНИЕ 9Д")
-                views.setTextViewText(R.id.widget_subject, "9Д")
+                val now = LocalTime.now()
+                val schedule = ScheduleStore.widgetSchedule(context, now)
                 val lessons = ScheduleStore.lessons(context)
-                val lessonIds = intArrayOf(
-                    R.id.widget_lesson_1, R.id.widget_lesson_2, R.id.widget_lesson_3,
-                    R.id.widget_lesson_4, R.id.widget_lesson_5, R.id.widget_lesson_6,
-                    R.id.widget_lesson_7
-                )
-                lessonIds.forEachIndexed { index, viewId ->
-                    views.setTextViewText(viewId, lessons.getOrNull(index)?.subject.orEmpty().ifBlank { "—" })
+                val today = LocalDate.now().format(dateFormat)
+                    .replaceFirstChar { it.uppercase(Locale("ru")) }
+                views.setTextViewText(R.id.widget_status, "$today · 9Д")
+
+                val heading = schedule.heading
+                val currentNumber = Regex("УРОК (\\d+)").find(heading)
+                    ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val isFinished = heading == "НА СЕГОДНЯ ВСЁ"
+                val beforeSchool = now.isBefore(LocalTime.of(8, 30))
+                val isBreak = currentNumber == null && !isFinished && !beforeSchool &&
+                    heading != "РАСПИСАНИЕ"
+
+                val starts = mutableListOf<LocalTime>()
+                var start = LocalTime.of(8, 30)
+                lessons.indices.forEach { index ->
+                    starts.add(start)
+                    val end = start.plusMinutes(45)
+                    if (index < lessons.lastIndex) {
+                        val pause = when (index) {
+                            1 -> ScheduleStore.breakfastMinutes(context)
+                            3 -> 15
+                            else -> 10
+                        }
+                        start = end.plusMinutes(pause.toLong())
+                    }
                 }
-                views.setTextViewText(
-                    R.id.widget_timer,
-                    if (schedule.heading == "РАСПИСАНИЕ") "Добавь расписание в приложении"
-                    else "${schedule.heading} · ${schedule.subject} · ${schedule.timer}"
-                )
+
+                val homework = ScheduleStore.homework(context).ifBlank { "На сегодня заданий пока нет" }
+                val leftTitle: String
+                val leftSubject: String
+                val leftMeta: String
+                val leftTimerLabel: String
+                val leftTimer: String
+                val rightTitle: String
+                val rightSubject: String
+                val rightMeta: String
+                val rightHomeworkLabel: String
+                val rightHomework: String
+
+                when {
+                    isFinished -> {
+                        leftTitle = "ДЕНЬ ЗАВЕРШЁН"
+                        leftSubject = "Уроки закончились!"
+                        leftMeta = "На сегодня занятий больше нет"
+                        leftTimerLabel = "СТАТУС"
+                        leftTimer = "✓"
+                        rightTitle = "ДОМАШНИЕ ЗАДАНИЯ"
+                        rightSubject = "На сегодня"
+                        rightMeta = "Задания из МЭШ"
+                        rightHomeworkLabel = "ЧТО НУЖНО СДЕЛАТЬ"
+                        rightHomework = homework
+                    }
+                    beforeSchool -> {
+                        leftTitle = "ДО НАЧАЛА УРОКОВ"
+                        leftSubject = "Первый звонок"
+                        leftMeta = "Начало в 08:30"
+                        leftTimerLabel = "ДО УРОКА"
+                        leftTimer = schedule.timer
+                        rightTitle = "ПЕРВЫЙ УРОК"
+                        rightSubject = lessons.firstOrNull()?.subject ?: "Расписание не заполнено"
+                        rightMeta = lessons.firstOrNull()?.let { lesson ->
+                            val room = if (lesson.room.isBlank()) "" else " · каб. ${lesson.room}"
+                            "08:30–09:15$room"
+                        } ?: ""
+                        rightHomeworkLabel = "ДОМАШНЕЕ ЗАДАНИЕ"
+                        rightHomework = homework
+                    }
+                    currentNumber != null -> {
+                        val index = currentNumber - 1
+                        val current = lessons.getOrNull(index)
+                        val next = lessons.getOrNull(index + 1)
+                        leftTitle = "СЕЙЧАС · $currentNumber УРОК"
+                        leftSubject = current?.subject ?: schedule.subject
+                        leftMeta = current?.let {
+                            val room = if (it.room.isBlank()) "Кабинет не указан" else "Каб. ${it.room}"
+                            val lessonStart = starts.getOrNull(index) ?: now
+                            "$room · ${lessonStart.format(timeFormat)}–${lessonStart.plusMinutes(45).format(timeFormat)}"
+                        } ?: schedule.room
+                        leftTimerLabel = "ДО ЗВОНКА"
+                        leftTimer = schedule.timer
+                        rightTitle = if (next == null) "ПОСЛЕДНИЙ УРОК" else "ПОТОМ · ${index + 2} УРОК"
+                        rightSubject = next?.subject ?: "Домой после звонка"
+                        rightMeta = if (next != null) {
+                            val nextStart = starts.getOrNull(index + 1)
+                            val room = if (next.room.isBlank()) "" else " · каб. ${next.room}"
+                            nextStart?.let { "${it.format(timeFormat)}–${it.plusMinutes(45).format(timeFormat)}$room" } ?: room
+                        } else "Сегодня больше уроков нет"
+                        rightHomeworkLabel = if (next != null) "ДЗ К СЛЕДУЮЩЕМУ УРОКУ" else "ДОМАШНЕЕ ЗАДАНИЕ НА СЕГОДНЯ"
+                        rightHomework = homework
+                    }
+                    else -> {
+                        leftTitle = heading
+                        leftSubject = schedule.subject
+                        leftMeta = schedule.footer
+                        leftTimerLabel = if (isBreak) "ДО СЛЕДУЮЩЕГО УРОКА" else "ОТСЧЁТ"
+                        leftTimer = schedule.timer
+                        rightTitle = "ПОТОМ"
+                        rightSubject = schedule.nextSubject
+                        rightMeta = schedule.nextTime
+                        rightHomeworkLabel = "ДОМАШНЕЕ ЗАДАНИЕ"
+                        rightHomework = homework
+                    }
+                }
+
+                views.setTextViewText(R.id.widget_left_title, leftTitle)
+                views.setTextViewText(R.id.widget_left_subject, leftSubject)
+                views.setTextViewText(R.id.widget_left_meta, leftMeta)
+                views.setTextViewText(R.id.widget_left_timer_label, leftTimerLabel)
+                views.setTextViewText(R.id.widget_left_timer, leftTimer)
+                views.setTextViewText(R.id.widget_right_title, rightTitle)
+                views.setTextViewText(R.id.widget_right_subject, rightSubject)
+                views.setTextViewText(R.id.widget_right_meta, rightMeta)
+                views.setTextViewText(R.id.widget_homework_label, rightHomeworkLabel)
+                views.setTextViewText(R.id.widget_homework, rightHomework.take(180))
+
+                val mealText = when {
+                    currentNumber == 2 -> "ЗАВТРАК ПОСЛЕ 2 УРОКА"
+                    currentNumber == 4 -> "ОБЕД ПОСЛЕ 4 УРОКА · ПЕРЕМЕНА 15 МИН"
+                    heading == "ЗАВТРАК" -> "СЕЙЧАС ЗАВТРАК · ПРИЯТНОГО АППЕТИТА!"
+                    heading.startsWith("ОБЕД") -> "СЕЙЧАС ОБЕД · ПЕРЕМЕНА 15 МИН"
+                    else -> null
+                }
+                views.setViewVisibility(R.id.widget_meal, if (mealText == null) View.GONE else View.VISIBLE)
+                if (mealText != null) views.setTextViewText(R.id.widget_meal, mealText)
 
                 val bus = ScheduleStore.nextBus(context)
-                val beforeSchool = LocalTime.now().isBefore(LocalTime.of(8, 30))
+                views.setViewVisibility(R.id.widget_bus, if (beforeSchool) View.VISIBLE else View.GONE)
                 if (beforeSchool) {
-                    views.setViewVisibility(R.id.widget_bus, android.view.View.VISIBLE)
-                    views.setTextViewText(
-                        R.id.widget_bus,
+                    views.setTextViewText(R.id.widget_bus,
                         if (bus != null) "АВТОБУС ${bus.route} · ${bus.departure} · Почта → Автостанция"
-                        else "АВТОБУС №3 · Почта → Автостанция · обнови расписание"
-                    )
-                    val busIntent = PendingIntent.getActivity(
-                        context, 73,
+                        else "АВТОБУС · Почта → Автостанция Истра")
+                    val busIntent = PendingIntent.getActivity(context, 73,
                         Intent(Intent.ACTION_VIEW, Uri.parse(BusScheduleRepository.URL)),
-                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                    )
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                     views.setOnClickPendingIntent(R.id.widget_bus, busIntent)
-                } else {
-                    views.setViewVisibility(R.id.widget_bus, android.view.View.GONE)
                 }
 
-                val homework = ScheduleStore.homework(context).ifBlank { "пока не добавлено" }
-                views.setTextViewText(R.id.widget_homework, "ДЗ · $homework".take(90))
-
-                val open = PendingIntent.getActivity(
-                    context, 72, Intent(context, MainActivity::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
+                val open = PendingIntent.getActivity(context, 72,
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
                 views.setOnClickPendingIntent(R.id.widget_root, open)
                 manager.updateAppWidget(id, views)
             }
