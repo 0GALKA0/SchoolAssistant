@@ -156,7 +156,8 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                     value = schedule, onValueChange = { schedule = it },
                     modifier = Modifier.fillMaxWidth(), minLines = 4,
                     label = { Text("Уроки · один на строку") },
-                    placeholder = { Text("Математика / 205") }
+                    placeholder = { Text("Обществознание / 203, 204") },
+                    supportingText = { Text("Пиши название предмета полностью. Несколько кабинетов указывай через запятую. Если урока нет — напиши «Нет урока», не оставляй строку пустой.") }
                 )
                 Button(
                     onClick = {
@@ -164,7 +165,11 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                             val clean = line.trim()
                             if (clean.isBlank()) null else {
                                 val parts = clean.split("/", limit = 2)
-                                Lesson(parts[0].trim(), parts.getOrElse(1) { "" }.trim())
+                                val subject = parts[0].trim()
+                                if (subject.equals("нет урока", ignoreCase = true) ||
+                                    subject == "—" || subject.equals("пропуск", ignoreCase = true)
+                                ) Lesson("Нет урока", "")
+                                else Lesson(subject, parts.getOrElse(1) { "" }.trim())
                             }
                         }
                         ScheduleStore.saveLessons(activity, lessons)
