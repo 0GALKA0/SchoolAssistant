@@ -2,7 +2,7 @@ package com.schoolassistant
 
 object ScheduleTextParser {
     private val timePattern = Regex("""\b\d{1,2}[.:]\d{2}\b""")
-    private val roomPattern = Regex("""(?:каб(?:инет)?\.?|ауд(?:итория)?\.?|№)\s*(\d{2,4})""", RegexOption.IGNORE_CASE)
+    private val roomPattern = Regex("""(?:каб(?:инет)?\.?|ауд(?:итория)?\.?|№)\s*(\d{2,4}(?:\s*[,;/]\s*\d{2,4})*)""", RegexOption.IGNORE_CASE)
     private val trailingRoom = Regex("""^(.+?)\s+(\d{2,4})$""")
     private val headings = listOf(
         "расписание", "понедельник", "вторник", "среда", "четверг",
@@ -16,7 +16,7 @@ object ScheduleTextParser {
         if (line.length < 3) return@mapNotNull null
         if (headings.any { line.lowercase().startsWith(it) }) return@mapNotNull null
 
-        val rooms = roomPattern.findAll(line).map { it.groupValues[1] }.distinct().toList()
+        val rooms = roomPattern.findAll(line).flatMap { match -> match.groupValues[1].split(Regex("""\s*[,;/]\s*""")) }.distinct().toList()
         if (rooms.isNotEmpty()) {
             val subject = roomPattern.replace(line, " ")
                 .replace(Regex("""[,;/]+\s*$"""), "")
