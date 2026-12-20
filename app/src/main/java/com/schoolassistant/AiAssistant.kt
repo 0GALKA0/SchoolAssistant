@@ -46,7 +46,7 @@ private class LocalAiController(context: Context) {
     var busy by mutableStateOf(false)
         private set
     val messages: SnapshotStateList<LocalAiMessage> = mutableStateListOf(
-        LocalAiMessage("Привет! Я локальный ИИ-помощник. Могу объяснять школьные темы, помогать с домашними заданиями и составлять планы подготовки.", false)
+        LocalAiMessage("Привет! Я ИИ-оператор School Assistant. Помогаю подключать сервисы, настраивать автоматизацию и разбираться с функциями приложения.", false)
     )
 
     fun load() {
@@ -75,10 +75,15 @@ private class LocalAiController(context: Context) {
                 conversation = candidate.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(
-                            "Ты — School Assistant, дружелюбный школьный помощник для ученика 9 класса. " +
-                                "Отвечай на русском языке, ясно и по существу. Объясняй темы простыми словами, " +
-                                "помогай решать задачи пошагово, проверяй ход решения и не выдумывай данные " +
-                                "из расписания или электронного дневника. Если вопрос неоднозначен, уточни."
+                            "Ты — ИИ-оператор приложения School Assistant. Твоя главная задача — не домашние задания и не школьное обучение, " +
+                                "а подключение сервисов, настройка функций приложения и автоматизация рутинных действий. " +
+                                "Отвечай на русском языке, коротко и конкретно. Помогай пользователю понять, какие разрешения, " +
+                                "официальные API, авторизация и настройки нужны для подключения функции; предлагай безопасный " +
+                                "план автоматизации и проверку результата. Разделяй то, что приложение уже умеет, и то, что " +
+                                "ещё не реализовано. Не утверждай, что подключил сервис или выполнил действие, если у тебя " +
+                                "нет соответствующего инструмента. Не проси пароли, коды Госуслуг или токены. Если сервис " +
+                                "не предоставляет доступный API, прямо объясни ограничение и предложи легальный обходной вариант. " +
+                                "Не превращай ответы в помощь с домашними заданиями, если пользователь сам об этом не попросил."
                         )
                     )
                 )
@@ -196,7 +201,7 @@ fun AiAssistantPanel(context: Context) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("ЛОКАЛЬНЫЙ ИИ", color = orange, fontSize = 12.sp)
-                Text("Школьный помощник", color = Color.White, fontSize = 21.sp)
+                Text("Оператор автоматизации", color = Color.White, fontSize = 19.sp)
             }
             Text("✦", color = orange, fontSize = 28.sp)
         }
@@ -222,7 +227,7 @@ fun AiAssistantPanel(context: Context) {
                 Text(if (controller.downloading) "Подожди…" else "Скачать и запустить ИИ")
             }
             Text(
-                "Модель Qwen3 занимает около 614 МБ. Скачай её один раз по Wi-Fi. После установки ИИ отвечает без интернета, регистрации и API-ключей.",
+                "Qwen3 занимает около 614 МБ. После загрузки работает локально. ИИ помогает планировать подключения и автоматизацию, но управляет только теми функциями, которые реально реализованы в приложении.",
                 color = Color(0xFF91A4C2), fontSize = 11.sp
             )
         }
@@ -254,7 +259,7 @@ fun AiAssistantPanel(context: Context) {
             value = input,
             onValueChange = { input = it },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Напиши вопрос…") },
+            placeholder = { Text("Что подключить или автоматизировать?") },
             minLines = 1,
             maxLines = 4,
             enabled = controller.ready && !controller.busy,
@@ -279,7 +284,7 @@ fun AiAssistantPanel(context: Context) {
             Text(if (controller.busy) "Думаю…" else "Отправить")
         }
         Text(
-            "Модель запускается на устройстве. Запросы не отправляются в облачный ИИ.",
+            "Локальный ИИ. Внешние сервисы подключаются только через реальные API и разрешения.",
             color = Color(0xFF91A4C2), fontSize = 10.sp
         )
     }
