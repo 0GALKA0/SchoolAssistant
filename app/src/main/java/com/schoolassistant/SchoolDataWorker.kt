@@ -15,23 +15,24 @@ class SchoolDataWorker(
     params: WorkerParameters
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
-        var updated = false
+        var retryNeeded = false
         try {
             BusScheduleRepository.refresh(applicationContext)
-            updated = true
         } catch (_: Exception) {
-            // Keep the last cached timetable and retry on the next work window.
+            // Keep the previous bus cache, but retry this work instead of
+            // treating a partial update as a full success.
+            retryNeeded = true
         }
         if (TokenVault.hasTokens(applicationContext)) {
             try {
                 MeshRepository.syncHomework(applicationContext)
-                updated = true
             } catch (_: Exception) {
-                // A failed sync never clears the previously cached homework.
+                // Keep the previous homework cache and retry the MESH sync.
+                retryNeeded = true
             }
         }
         WidgetUpdater.update(applicationContext)
-        return if (updated) Result.success() else Result.retry()
+        return if (retryNeeded) Result.retry() else Result.success()
     }
 
     companion object {
