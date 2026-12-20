@@ -48,7 +48,6 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
             it.subject + if (it.room.isBlank()) "" else " / " + it.room
         })
     }
-    var breakfast by remember { mutableStateOf(ScheduleStore.breakfastMinutes(activity).toString()) }
     var selectedDate by remember { mutableStateOf(LocalDate.now()) }
     var homework by remember { mutableStateOf(ScheduleStore.homework(activity, selectedDate)) }
     var notice by remember { mutableStateOf("") }
@@ -59,10 +58,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
     var meshConnected by remember { mutableStateOf(TokenVault.hasTokens(activity)) }
     var busy by remember { mutableStateOf(false) }
     var photoUri by remember { mutableStateOf<Uri?>(null) }
-    var scheduleOpen by remember { mutableStateOf(false) }
-    var meshOpen by remember { mutableStateOf(false) }
-    var busOpen by remember { mutableStateOf(false) }
-    var settingsOpen by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(0) }
 
     val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         photoUri = uri
@@ -140,15 +136,21 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                 else Text("●", color = Color(0xFF63D6A2), fontSize = 13.sp)
             }
 
-            val state = ScheduleStore.widgetSchedule(activity)
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DashboardTile("СЕЙЧАС", state.subject, state.room.ifBlank { state.heading }, state.timer, Modifier.weight(1f), orange)
-                DashboardTile("ДАЛЬШЕ", state.nextSubject, state.nextRoom.ifBlank { state.footer }, state.nextTime, Modifier.weight(1f), orange)
+            TabRow(
+                selectedTabIndex = selectedTab,
+                containerColor = Color(0xFF14253D),
+                contentColor = orange
+            ) {
+                listOf("Расписание", "МЭШ", "Автобус").forEachIndexed { index, label ->
+                    Tab(
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index },
+                        text = { Text(label, maxLines = 1, fontSize = 12.sp) }
+                    )
+                }
             }
 
-            CompactCard("ДОМАШНЕЕ ЗАДАНИЕ", ScheduleStore.homework(activity).ifBlank { "На сегодня заданий нет" }, panel, orange)
-
-            FoldSection("РАСПИСАНИЕ", if (schedule.isBlank()) "Не загружено" else "${schedule.lines().count { it.isNotBlank() }} уроков", scheduleOpen, { scheduleOpen = !scheduleOpen }, panel, orange) {
+            if (selectedTab == 0) FoldSection("РАСПИСАНИЕ", if (schedule.isBlank()) "Не загружено" else "${schedule.lines().count { it.isNotBlank() }} уроков", true, {}, panel, orange) {
                 Button(onClick = { photoPicker.launch("image/*") }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text(if (busy) "Обработка…" else "Загрузить фото расписания")
                 }
@@ -182,7 +184,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                 ) { Text("Сохранить расписание") }
             }
 
-            FoldSection("МЭШ", meshStatus, meshOpen, { meshOpen = !meshOpen }, panel, orange) {
+            if (selectedTab == 1) FoldSection("МЭШ", meshStatus, true, {}, panel, orange) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { selectedDate = selectedDate.minusDays(1); homework = ScheduleStore.homework(activity, selectedDate) }, modifier = Modifier.weight(1f)) { Text("←") }
                     Button(onClick = { selectedDate = LocalDate.now(); homework = ScheduleStore.homework(activity, selectedDate) }, modifier = Modifier.weight(1f)) { Text("Сегодня") }
@@ -211,7 +213,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                 ) { Text("Обновить задания") }
             }
 
-            FoldSection("АВТОБУС", "Почта → Автостанция Истра", busOpen, { busOpen = !busOpen }, panel, orange) {
+            if (selectedTab == 2) FoldSection("АВТОБУС", "Почта → Автостанция Истра", true, {}, panel, orange) {
                 Text("Ближайший рейс: ${ScheduleStore.nextBus(activity)?.departure ?: "нет данных"}", color = Color.White, fontSize = 15.sp)
                 Text(ScheduleStore.busTimetableText(activity).ifBlank { "Расписание ещё не загружено" }, color = muted, fontSize = 12.sp)
                 Text(busStatus, color = muted, fontSize = 11.sp)
@@ -235,24 +237,6 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                 TextButton(onClick = { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(BusScheduleRepository.URL))) }) {
                     Text("Открыть Яндекс Расписания")
                 }
-            }
-
-            FoldSection("НАСТРОЙКИ", "Звонки и перемены", settingsOpen, { settingsOpen = !settingsOpen }, panel, orange) {
-                OutlinedTextField(
-                    value = breakfast,
-                    onValueChange = { breakfast = it.filter(Char::isDigit).take(2) },
-                    label = { Text("Завтрак после 2-го урока, минут") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("Первый урок — 08:30 · урок — 45 минут · перемены — 10 минут · после 4-го урока — обед и 15 минут.", color = muted, fontSize = 12.sp)
-                Button(
-                    onClick = {
-                        breakfast.toIntOrNull()?.let { ScheduleStore.setBreakfastMinutes(activity, it) }
-                        WidgetUpdater.update(activity)
-                        notice = "Настройки сохранены."
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Сохранить") }
             }
 
             if (notice.isNotBlank()) {
