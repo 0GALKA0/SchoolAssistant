@@ -45,9 +45,30 @@ class SchoolWidgetProvider : AppWidgetProvider() {
             ids.forEach { id ->
                 val views = RemoteViews(context.packageName, R.layout.school_widget)
                 val now = LocalTime.now()
-                val schedule = ScheduleStore.widgetSchedule(context, now)
-                val lessons = ScheduleStore.lessons(context)
-                val today = LocalDate.now().format(dateFormat)
+                val todayDate = LocalDate.now()
+                val todayLessons = ScheduleStore.lessons(context, todayDate)
+                var todayEnd = LocalTime.of(8, 30)
+                todayLessons.indices.forEach { index ->
+                    todayEnd = todayEnd.plusMinutes(45)
+                    if (index < todayLessons.lastIndex) {
+                        val pause = when (index) {
+                            1 -> ScheduleStore.breakfastMinutes(context)
+                            3 -> 15
+                            else -> 10
+                        }
+                        todayEnd = todayEnd.plusMinutes(pause.toLong())
+                    }
+                }
+                val shouldShowNextDay = todayLessons.isEmpty() || !now.isBefore(todayEnd)
+                val displayDate = if (shouldShowNextDay) {
+                    (1L..7L).map { todayDate.plusDays(it) }
+                        .firstOrNull { ScheduleStore.lessons(context, it).isNotEmpty() }
+                        ?: todayDate
+                } else todayDate
+                val previewNextDay = displayDate.isAfter(todayDate)
+                val schedule = ScheduleStore.widgetSchedule(context, now, displayDate)
+                val lessons = ScheduleStore.lessons(context, displayDate)
+                val today = displayDate.format(dateFormat)
                     .replaceFirstChar { it.uppercase(Locale("ru")) }
                 views.setTextViewText(R.id.widget_status, "$today · 9Д")
 
@@ -55,7 +76,7 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                 val currentNumber = Regex("(?:УРОК\\s*(\\d+)|(\\d+)\\s+УРОК)").find(heading)
                     ?.let { (it.groupValues[1].ifBlank { it.groupValues[2] }).toIntOrNull() }
                 val isFinished = heading == "НА СЕГОДНЯ ВСЁ"
-                val beforeSchool = now.isBefore(LocalTime.of(8, 30))
+                val beforeSchool = displayDate == todayDate && now.isBefore(LocalTime.of(8, 30))
                 val isBreak = currentNumber == null && !isFinished && !beforeSchool &&
                     heading != "РАСПИСАНИЕ"
 
@@ -74,10 +95,10 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                     }
                 }
 
-                val homework = ScheduleStore.homework(context).ifBlank { "На сегодня заданий пока нет" }
+                val homework = ScheduleStore.homework(context, displayDate).ifBlank { if (previewNextDay) "На этот день заданий пока нет" else "На сегодня заданий пока нет" }
                 fun homeworkFor(subject: String?): String =
                     if (subject.isNullOrBlank()) homework
-                    else ScheduleStore.homeworkForSubject(context, LocalDate.now(), subject)
+                    else ScheduleStore.homeworkForSubject(context, displayDate, subject)
                 val leftTitle: String
                 val leftSubject: String
                 val leftMeta: String
@@ -102,13 +123,13 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         rightHomeworkLabel = "ЧТО НУЖНО СДЕЛАТЬ"
                         rightHomework = homework
                     }
-                    beforeSchool -> {
-                        leftTitle = "ДО НАЧАЛА УРОКОВ"
+                    beforeSchool || previewNextDay -> {
+                        leftTitle = if (previewNextDay) "ЗАВТРА · РАСПИСАНИЕ" else "ДО НАЧАЛА УРОКОВ"
                         val firstLessonMissing = schedule.subject == "Первого урока нет"
-                        leftSubject = if (firstLessonMissing) "Первого урока нет" else "Первый звонок"
-                        leftMeta = if (firstLessonMissing) "Следующий урок в ${schedule.nextTime}" else "Начало в 08:30"
-                        leftTimerLabel = if (firstLessonMissing) "ДО СЛЕДУЮЩЕГО УРОКА" else "ДО УРОКА"
-                        leftTimer = schedule.timer
+                        leftSubject = if (previewNextDay) "Подготовься к урокам" else if (firstLessonMissing) "Первого урока нет" else "Первый звонок"
+                        leftMeta = if (previewNextDay) "Первый звонок в 08:30" else if (firstLessonMissing) "Следующий урок в ${schedule.nextTime}" else "Начало в 08:30"
+                        leftTimerLabel = if (previewNextDay) "ПЕРВЫЙ ЗВОНОК" else if (firstLessonMissing) "ДО СЛЕДУЮЩЕГО УРОКА" else "ДО УРОКА"
+                        leftTimer = if (previewNextDay) "08:30" else schedule.timer
                         val firstRealIndex = lessons.indices.firstOrNull {
                             !lessons[it].subject.equals("Нет урока", true) &&
                                 lessons[it].subject != "—" &&
