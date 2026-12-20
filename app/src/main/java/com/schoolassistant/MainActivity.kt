@@ -64,14 +64,12 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                 notice = "Распознаю фото. При первом запуске загружается русский модуль OCR…"
                 try {
                     val raw = OcrReader.recognize(activity, uri)
-                    val parsed = ScheduleTextParser.toLessonLines(raw)
-                    if (parsed.isNotEmpty()) {
-                        schedule = parsed.joinToString("\n")
-                        notice = "Строка 9Д найдена. Проверь предметы и кабинеты, затем нажми «Сохранить»."
-                    } else {
-                        notice = "Текст найден, но не удалось выделить уроки. Попробуй фото чётче или внеси строки вручную."
-                        schedule = raw.lines().filter { it.isNotBlank() }.take(12).joinToString("\n")
+                    notice = "Фото распознано. Локальный ИИ анализирует таблицу и ищет класс 9Д…"
+                    val parsed = ScheduleAiAnalyzer.analyze(activity, raw)
+                    schedule = parsed.joinToString("\n") {
+                        it.subject + if (it.room.isBlank()) "" else " / " + it.room
                     }
+                    notice = "Локальный ИИ разобрал расписание 9Д. Проверь предметы и кабинеты, затем нажми «Сохранить»."
                 } catch (error: Exception) {
                     notice = "Ошибка распознавания: ${error.message ?: "попробуй другое фото"}"
                 } finally {
@@ -85,18 +83,8 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
         meshConnected = result.resultCode == Activity.RESULT_OK || TokenVault.hasTokens(activity)
         meshStatus = if (meshConnected) "МЭШ подключена" else "Вход не завершён"
         if (meshConnected) {
-            scope.launch {
-                busy = true
-                try {
-                    homework = MeshRepository.syncHomework(activity, selectedDate)
-                    meshStatus = "Домашние задания обновлены из МЭШ"
-                    notice = "МЭШ подключена, задания загружены."
-                } catch (error: Exception) {
-                    meshStatus = error.message ?: "Не удалось загрузить задания"
-                } finally {
-                    busy = false
-                }
-            }
+            meshStatus = "Вход завершён. Загружаю домашние задания…"
+            notice = "Госуслуги подключены. Проверяю доступ к профилю 9Д."
         }
     }
 
@@ -109,12 +97,18 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
         } catch (error: Exception) {
             busStatus = "Не удалось обновить расписание. ${ScheduleStore.busScheduleUpdated(activity)}"
         }
+    }
+
+    LaunchedEffect(meshConnected, selectedDate) {
         if (meshConnected) {
+            busy = true
             try {
-                homework = MeshRepository.syncHomework(activity)
-                meshStatus = "Домашние задания обновлены из МЭШ"
+                homework = MeshRepository.syncHomework(activity, selectedDate)
+                meshStatus = "Домашние задания загружены из МЭШ"
             } catch (error: Exception) {
-                meshStatus = error.message ?: "Не удалось обновить МЭШ"
+                meshStatus = error.message ?: "Не удалось загрузить домашние задания"
+            } finally {
+                busy = false
             }
         }
     }
@@ -148,7 +142,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
 
             SectionTitle("РАСПИСАНИЕ ПО ФОТО")
             Text(
-                "Класс: 9 «Д». Выбери фотографию общего расписания школы. После распознавания приложение найдёт строку 9Д слева и прочитает уроки по горизонтали под номерами уроков.",
+                "Класс: 9 «Д». Выбери фотографию общего расписания школы. OCR прочитает таблицу, а локальный ИИ Qwen найдёт именно строку 9Д, разберёт предметы и кабинеты. Фото не отправляется в интернет.",
                 color = Color(0xFFB9C7DF), fontSize = 12.sp
             )
             Button(
@@ -218,8 +212,8 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                     scope.launch {
                         busy = true
                         try {
-                            homework = MeshRepository.syncHomework(activity)
-                            meshStatus = "Задания обновлены"
+                            homework = MeshRepository.syncHomework(activity, selectedDate)
+                            meshStatus = "Задания обновлены из МЭШ"
                             notice = "Домашние задания синхронизированы."
                         } catch (error: Exception) {
                             meshStatus = error.message ?: "Ошибка синхронизации"
