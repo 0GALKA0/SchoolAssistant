@@ -52,8 +52,8 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                 views.setTextViewText(R.id.widget_status, "$today · 9Д")
 
                 val heading = schedule.heading
-                val currentNumber = Regex("УРОК (\\d+)").find(heading)
-                    ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val currentNumber = Regex("(?:УРОК\\s*(\\d+)|(\\d+)\\s+УРОК)").find(heading)
+                    ?.let { (it.groupValues[1].ifBlank { it.groupValues[2] }).toIntOrNull() }
                 val isFinished = heading == "НА СЕГОДНЯ ВСЁ"
                 val beforeSchool = now.isBefore(LocalTime.of(8, 30))
                 val isBreak = currentNumber == null && !isFinished && !beforeSchool &&
@@ -120,20 +120,27 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                     currentNumber != null -> {
                         val index = currentNumber - 1
                         val current = lessons.getOrNull(index)
-                        val next = lessons.getOrNull(index + 1)
-                        leftTitle = "СЕЙЧАС · $currentNumber УРОК"
-                        leftSubject = current?.subject ?: schedule.subject
-                        leftMeta = current?.let {
+                        val nextIndex = ((index + 1) until lessons.size).firstOrNull {
+                            !lessons[it].subject.equals("Нет урока", true) &&
+                                lessons[it].subject != "—" &&
+                                !lessons[it].subject.equals("Пропуск", true)
+                        }
+                        val next = nextIndex?.let { lessons[it] }
+                        val currentMissing = current == null || current.subject.equals("Нет урока", true) ||
+                            current.subject == "—" || current.subject.equals("Пропуск", true)
+                        leftTitle = if (currentMissing) "ОКНО · $currentNumber УРОК" else "СЕЙЧАС · $currentNumber УРОК"
+                        leftSubject = if (currentMissing) "Урока нет" else current?.subject ?: schedule.subject
+                        leftMeta = if (currentMissing) "Свободное окно" else current?.let {
                             val room = if (it.room.isBlank()) "Кабинет не указан" else "Каб. ${it.room}"
                             val lessonStart = starts.getOrNull(index) ?: now
                             "$room · ${lessonStart.format(timeFormat)}–${lessonStart.plusMinutes(45).format(timeFormat)}"
                         } ?: schedule.room
-                        leftTimerLabel = "ДО ЗВОНКА"
+                        leftTimerLabel = if (currentMissing) "ДО КОНЦА ОКНА" else "ДО ЗВОНКА"
                         leftTimer = schedule.timer
-                        rightTitle = if (next == null) "ДОМОЙ" else "ПОТОМ · ${index + 2} УРОК"
+                        rightTitle = if (next == null) "ДОМОЙ" else "ПОТОМ · ${nextIndex!! + 1} УРОК"
                         rightSubject = next?.subject ?: "После звонка домой"
                         rightMeta = if (next != null) {
-                            val nextStart = starts.getOrNull(index + 1)
+                            val nextStart = starts.getOrNull(nextIndex!!)
                             val room = if (next.room.isBlank()) "" else " · каб. ${next.room}"
                             nextStart?.let { "${it.format(timeFormat)}–${it.plusMinutes(45).format(timeFormat)}$room" } ?: room
                         } else "Сегодня больше уроков нет"
