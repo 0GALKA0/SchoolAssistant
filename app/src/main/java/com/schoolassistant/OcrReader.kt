@@ -65,7 +65,7 @@ object OcrReader {
                 )) {
                     api.setPageSegMode(pageMode)
                     val hocr = api.getHOCRText(0).orEmpty()
-                    val column = extractClassColumn(hocr, "9д")
+                    val column = extractClassColumn(hocr, "9д", prepared, api)
                     val confidence = hocrConfidence(hocr)
                     val rowWords = column.split(Regex("\\s+")).count { it.length > 1 }
                     val score = if (column.isNotBlank()) 1000.0 + rowWords * 8.0 + confidence else confidence
@@ -111,7 +111,7 @@ object OcrReader {
      * номера уроков идут сверху по горизонтали. Поэтому выбираем всю
      * горизонтальную полосу строки 9Д, а не вертикальную колонку.
      */
-    private fun extractClassColumn(hocr: String, target: String): String {
+    private fun extractClassColumn(hocr: String, target: String, source: Bitmap, api: TessBaseAPI): String {
         if (hocr.isBlank()) return ""
         val document = Jsoup.parse(hocr)
         val words = document.select("span.ocrx_word").mapNotNull { element ->
@@ -188,22 +188,29 @@ object OcrReader {
         if (lessonHeader != null) {
             val centers = lessonHeader.third.sortedBy { it.second }
             val bounds = centers.mapIndexed { index, (_, x) ->
-                val left = if (index == 0) Int.MIN_VALUE else (centers[index - 1].second + x) / 2
-                val right = if (index == centers.lastIndex) Int.MAX_VALUE else (x + centers[index + 1].second) / 2
-                Triple(centers[index].first, left, right)
+                val left = if (index == 0) targetRow.x + lineHeight else (centers[index - 1].second + x) / 2
+                val right = if (index == centers.lastIndex) source.width else (x + centers[index + 1].second) / 2
+                Triple(centers[index].first, left.coerceIn(0, source.width), right.coerceIn(0, source.width))
             }
-            val rowWords = words.filter {
-                it.centerY in top..bottom && it.centerX > targetRow.x + lineHeight / 2
-            }
-            val lessons = bounds.map { (number, left, right) ->
-                val cell = rowWords.filter { it.centerX in left..right }
-                    .sortedWith(compareBy<Word> { it.centerY }.thenBy { it.left })
-                    .joinToString(" ") { it.text }
-                    .replace(Regex("""\s+"""), " ")
-                    .trim()
-                // Keep the numbered slot even when its cell is empty: otherwise
-                // every lesson after a missing first/second lesson shifts left.
-                number to cell.ifBlank { "Нет урока" }
+            val cropTop = top.coerceIn(0, source.height - 1)
+            val cropBottom = bottom.coerceIn(cropTop + 1, source.height)
+            val lessons = bounds.map { (number, leftValue, rightValue) ->
+                val left = leftValue.coerceIn(0, source.width - 1)
+                val right = rightValue.coerceIn(left + 1, source.width)
+                val cellBitmap = Bitmap.createBitmap(source, left, cropTop, right - left, cropBottom - cropTop)
+                val cellText = try {
+                    api.setImage(cellBitmap)
+                    api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_SINGLE_BLOCK)
+                    api.getUTF8Text().orEmpty()
+                        .replace(Regex("""[\\r\\n]+"""), " ")
+                        .replace(Regex("""\\s+"""), " ")
+                        .trim()
+                } finally {
+                    cellBitmap.recycle()
+                }
+                // Every numbered cell stays in its original position. Unreadable
+                // cells are marked for manual correction instead of guessed.
+                number to cellText.ifBlank { "ПРОВЕРИТЬ УРОК $number" }
             }.sortedBy { it.first }
             if (lessons.isNotEmpty()) return lessons.joinToString("\n") { it.second }
         }
