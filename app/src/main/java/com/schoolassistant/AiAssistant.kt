@@ -1,216 +1,242 @@
 package com.schoolassistant
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
-import android.util.Base64
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
+import com.google.ai.edge.litertlm.Backend
+import com.google.ai.edge.litertlm.Contents
+import com.google.ai.edge.litertlm.Conversation
+import com.google.ai.edge.litertlm.ConversationConfig
+import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.EngineConfig
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
-import java.security.KeyStore
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
+import java.util.concurrent.Executors
 
-private object AiKeyVault {
-    private const val ALIAS = "school_assistant_ai_key_v1"
-    private const val PREFS = "school_ai_secure"
-    private const val VALUE = "gemini_key"
+private data class LocalAiMessage(val text: String, val fromUser: Boolean)
 
-    fun save(context: Context, value: String) {
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
-        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-        val packed = cipher.iv + encrypted
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putString(VALUE, Base64.encodeToString(packed, Base64.NO_WRAP)).apply()
-    }
+private class LocalAiController(context: Context) {
+    private val appContext = context.applicationContext
+    private val executor = Executors.newSingleThreadExecutor()
+    private val modelFile = File(appContext.filesDir, "Qwen3-0.6B.litertlm")
+    private var engine: Engine? = null
+    private var conversation: Conversation? = null
 
-    fun read(context: Context): String = runCatching {
-        val packed = Base64.decode(
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(VALUE, null)
-                ?: return "",
-            Base64.NO_WRAP
-        )
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, packed.copyOfRange(0, 12)))
-        String(cipher.doFinal(packed.copyOfRange(12, packed.size)), Charsets.UTF_8)
-    }.getOrDefault("")
+    var status by mutableStateOf("ИИ работает на телефоне. Первый запуск потребует скачать модель.")
+        private set
+    var progress by mutableFloatStateOf(0f)
+        private set
+    var downloading by mutableStateOf(false)
+        private set
+    var ready by mutableStateOf(false)
+        private set
+    var busy by mutableStateOf(false)
+        private set
+    val messages: SnapshotStateList<LocalAiMessage> = mutableStateListOf(
+        LocalAiMessage("Привет! Я локальный ИИ-помощник. Могу объяснять школьные темы, помогать с домашними заданиями и составлять планы подготовки.", false)
+    )
 
-    private fun key(): SecretKey {
-        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        generator.init(
-            KeyGenParameterSpec.Builder(
-                ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-            ).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true).build()
-        )
-        return generator.generateKey()
-    }
-}
-
-private data class AiMessage(val text: String, val fromUser: Boolean)
-
-private object GeminiClient {
-    suspend fun ask(apiKey: String, history: List<AiMessage>, prompt: String): String =
-        withContext(Dispatchers.IO) {
-            val contents = JSONArray()
-            (history + AiMessage(prompt, true)).takeLast(12).forEach { message ->
-                contents.put(JSONObject()
-                    .put("role", if (message.fromUser) "user" else "model")
-                    .put("parts", JSONArray().put(JSONObject().put("text", message.text))))
-            }
-            val body = JSONObject()
-                .put("system_instruction", JSONObject().put("parts", JSONArray().put(
-                    JSONObject().put(
-                        "text",
-                        "Ты — School Assistant, дружелюбный школьный помощник для ученика 9 класса. " +
-                            "Отвечай по-русски, понятно и по делу. Помогай разбираться с уроками, " +
-                            "домашними заданиями, планированием и объяснением школьных тем. " +
-                            "Не выдумывай данные из электронного дневника и расписания."
-                    )
-                )))
-                .put("contents", contents)
-                .put("generationConfig", JSONObject().put("temperature", 0.7).put("maxOutputTokens", 1200))
-
-            val connection = (URL(
-                "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent"
-            ).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 20000
-                readTimeout = 45000
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("x-goog-api-key", apiKey)
-            }
+    fun load() {
+        if (ready || downloading || busy) return
+        downloading = true
+        status = if (modelFile.exists() && modelFile.length() == EXPECTED_MODEL_BYTES) {
+            "Загружаю модель в память телефона…"
+        } else {
+            "Скачиваю модель Qwen3 (около 614 МБ)…"
+        }
+        executor.execute {
             try {
-                connection.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-                val code = connection.responseCode
-                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-                val response = stream.bufferedReader().use { it.readText() }
-                if (code !in 200..299) {
-                    val detail = runCatching {
-                        JSONObject(response).optJSONObject("error")?.optString("message")
-                    }.getOrNull().orEmpty()
-                    throw IllegalStateException(
-                        when (code) {
-                            400, 401, 403 -> "Проверь API-ключ или доступ к Gemini. $detail"
-                            429 -> "Превышен бесплатный лимит запросов. Попробуй позже."
-                            else -> "Ошибка ИИ ($code). $detail"
-                        }
-                    )
+                if (!modelFile.exists() || modelFile.length() != EXPECTED_MODEL_BYTES) {
+                    downloadModel()
                 }
-                val parts = JSONObject(response).optJSONArray("candidates")
-                    ?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-                val answer = buildString {
-                    if (parts != null) for (i in 0 until parts.length()) {
-                        append(parts.optJSONObject(i)?.optString("text").orEmpty())
-                    }
-                }.trim()
-                answer.ifBlank { "ИИ не вернул текстовый ответ. Попробуй переформулировать вопрос." }
+                status = "Подготавливаю ИИ на телефоне…"
+                val candidate = Engine(
+                    EngineConfig(
+                        modelPath = modelFile.absolutePath,
+                        backend = Backend.CPU(),
+                        cacheDir = appContext.cacheDir.absolutePath
+                    )
+                )
+                candidate.initialize()
+                engine = candidate
+                conversation = candidate.createConversation(
+                    ConversationConfig(
+                        systemInstruction = Contents.of(
+                            "Ты — School Assistant, дружелюбный школьный помощник для ученика 9 класса. " +
+                                "Отвечай на русском языке, ясно и по существу. Объясняй темы простыми словами, " +
+                                "помогай решать задачи пошагово, проверяй ход решения и не выдумывай данные " +
+                                "из расписания или электронного дневника. Если вопрос неоднозначен, уточни."
+                        )
+                    )
+                )
+                ready = true
+                status = "Готов. Работаю без интернета и API-ключей."
+            } catch (error: Exception) {
+                status = "Не удалось запустить локальный ИИ: ${error.message ?: "ошибка модели"}"
+                runCatching { modelFile.delete() }
             } finally {
-                connection.disconnect()
+                downloading = false
             }
         }
+    }
+
+    private fun downloadModel() {
+        val part = File(appContext.filesDir, "Qwen3-0.6B.litertlm.part")
+        part.delete()
+        val connection = (URL(MODEL_URL).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 20000
+            readTimeout = 120000
+            instanceFollowRedirects = true
+        }
+        try {
+            val code = connection.responseCode
+            if (code !in 200..299) error("Сервер модели ответил: HTTP $code")
+            val reportedLength = connection.contentLengthLong
+            if (reportedLength > 0 && reportedLength != EXPECTED_MODEL_BYTES) {
+                error("Размер файла модели не совпадает с ожидаемым.")
+            }
+            var total = 0L
+            connection.inputStream.use { input ->
+                part.outputStream().buffered().use { output ->
+                    val buffer = ByteArray(1024 * 1024)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        output.write(buffer, 0, count)
+                        total += count
+                        if (reportedLength > 0) progress = (total.toFloat() / reportedLength).coerceIn(0f, 1f)
+                    }
+                }
+            }
+            if (total != EXPECTED_MODEL_BYTES) error("Модель скачалась не полностью. Получено ${total / (1024 * 1024)} МБ.")
+            if (modelFile.exists()) modelFile.delete()
+            if (!part.renameTo(modelFile)) error("Не удалось сохранить модель в памяти телефона.")
+            progress = 1f
+        } finally {
+            connection.disconnect()
+            if (part.exists()) part.delete()
+        }
+    }
+
+    fun send(text: String) {
+        val prompt = text.trim()
+        if (prompt.isEmpty() || !ready || busy) return
+        messages.add(LocalAiMessage(prompt, true))
+        messages.add(LocalAiMessage("", false))
+        val answerIndex = messages.lastIndex
+        busy = true
+        executor.execute {
+            try {
+                runBlocking {
+                    checkNotNull(conversation).sendMessageAsync(prompt).collect { chunk ->
+                        val previous = messages[answerIndex].text
+                        messages[answerIndex] = messages[answerIndex].copy(text = previous + chunk.toString())
+                    }
+                }
+                if (messages[answerIndex].text.isBlank()) {
+                    messages[answerIndex] = LocalAiMessage("Модель не вернула ответ. Попробуй задать вопрос иначе.", false)
+                }
+            } catch (error: Exception) {
+                messages[answerIndex] = LocalAiMessage(
+                    "Ошибка ответа: ${error.message ?: "неизвестная ошибка"}",
+                    false
+                )
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    fun close() {
+        executor.execute {
+            runCatching { conversation?.close() }
+            conversation = null
+            runCatching { engine?.close() }
+            engine = null
+        }
+        executor.shutdown()
+    }
+
+    companion object {
+        private const val MODEL_URL =
+            "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/main/Qwen3-0.6B.litertlm"
+        private const val EXPECTED_MODEL_BYTES = 613722264L
+    }
 }
 
 @Composable
 fun AiAssistantPanel(context: Context) {
     val orange = Color(0xFFFFA24A)
     val panel = Color(0xFF182A49)
-    val scope = rememberCoroutineScope()
-    var apiKey by remember { mutableStateOf(AiKeyVault.read(context)) }
-    var keyDraft by remember { mutableStateOf(apiKey) }
-    var showKeySetup by remember { mutableStateOf(apiKey.isBlank()) }
+    val controller = remember { LocalAiController(context) }
     var input by remember { mutableStateOf("") }
-    var messages by remember { mutableStateOf(listOf(AiMessage("Привет! Я твой ИИ-помощник. Могу объяснить тему, помочь с домашним заданием или составить план подготовки.", false))) }
-    var busy by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf(if (apiKey.isBlank()) "Нужно один раз добавить бесплатный API-ключ" else "Gemini подключён") }
+
+    DisposableEffect(controller) {
+        onDispose { controller.close() }
+    }
 
     Column(
         Modifier.fillMaxWidth().background(panel, RoundedCornerShape(24.dp)).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Column {
-                Text("ИИ-ПОМОЩНИК", color = orange, fontSize = 12.sp)
-                Text("Спроси что угодно", color = Color.White, fontSize = 21.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("ЛОКАЛЬНЫЙ ИИ", color = orange, fontSize = 12.sp)
+                Text("Школьный помощник", color = Color.White, fontSize = 21.sp)
             }
             Text("✦", color = orange, fontSize = 28.sp)
         }
-        Text(status, color = Color(0xFFB7C7E0), fontSize = 12.sp)
-
-        if (showKeySetup) {
-            Text(
-                "Для работы нужен личный ключ Gemini. Создай его в Google AI Studio. Ключ будет храниться на телефоне в зашифрованном виде.",
-                color = Color(0xFFD8E1F0), fontSize = 12.sp
-            )
-            OutlinedTextField(
-                value = keyDraft,
-                onValueChange = { keyDraft = it },
+        Text(controller.status, color = Color(0xFFB7C7E0), fontSize = 12.sp)
+        if (controller.downloading) {
+            LinearProgressIndicator(
+                progress = { controller.progress },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("API-ключ Gemini") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                    focusedBorderColor = orange, unfocusedBorderColor = Color(0xFF52627D),
-                    focusedLabelColor = orange, unfocusedLabelColor = Color(0xFFB7C7E0)
-                )
+                color = orange,
+                trackColor = Color(0xFF40516D)
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = {
-                    if (keyDraft.trim().isNotEmpty()) {
-                        apiKey = keyDraft.trim()
-                        AiKeyVault.save(context, apiKey)
-                        status = "Ключ сохранён на устройстве"
-                        showKeySetup = false
-                    }
-                }, modifier = Modifier.weight(1f)) { Text("Сохранить ключ") }
-                TextButton(onClick = {
-                    val intent = android.content.Intent(
-                        android.content.Intent.ACTION_VIEW,
-                        android.net.Uri.parse("https://aistudio.google.com/apikey")
-                    )
-                    context.startActivity(intent)
-                }) { Text("Получить ключ", color = orange) }
-            }
+            Text(
+                if (controller.progress > 0f) "${(controller.progress * 100).toInt()}%" else "Подготовка…",
+                color = Color(0xFFD8E1F0), fontSize = 11.sp
+            )
         }
-
+        if (!controller.ready) {
+            Button(
+                onClick = { controller.load() },
+                enabled = !controller.downloading,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(if (controller.downloading) "Подожди…" else "Скачать и запустить ИИ")
+            }
+            Text(
+                "Модель Qwen3 занимает около 614 МБ. Скачай её один раз по Wi-Fi. После установки ИИ отвечает без интернета, регистрации и API-ключей.",
+                color = Color(0xFF91A4C2), fontSize = 11.sp
+            )
+        }
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp, max = 330.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 320.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(messages) { message ->
+            items(controller.messages) { message ->
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start
                 ) {
                     Text(
-                        message.text,
+                        message.text.ifBlank { if (controller.busy) "Думаю…" else "" },
                         color = Color.White,
                         fontSize = 14.sp,
                         modifier = Modifier
@@ -231,53 +257,29 @@ fun AiAssistantPanel(context: Context) {
             placeholder = { Text("Напиши вопрос…") },
             minLines = 1,
             maxLines = 4,
-            enabled = !busy,
+            enabled = controller.ready && !controller.busy,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedTextColor = Color.White, unfocusedTextColor = Color.White,
-                focusedBorderColor = orange, unfocusedBorderColor = Color(0xFF52627D),
-                focusedLabelColor = orange, unfocusedLabelColor = Color(0xFFB7C7E0)
+                focusedTextColor = Color.White,
+                unfocusedTextColor = Color.White,
+                focusedBorderColor = orange,
+                unfocusedBorderColor = Color(0xFF52627D),
+                focusedLabelColor = orange,
+                unfocusedLabelColor = Color(0xFFB7C7E0)
             )
         )
         Button(
             onClick = {
-                val question = input.trim()
-                if (question.isNotEmpty() && apiKey.isNotBlank()) {
-                    input = ""
-                    val old = messages
-                    messages = old + AiMessage(question, true)
-                    busy = true
-                    status = "ИИ думает…"
-                    scope.launch {
-                        try {
-                            val answer = GeminiClient.ask(apiKey, old, question)
-                            messages = messages + AiMessage(answer, false)
-                            status = "Ответ готов"
-                        } catch (error: Exception) {
-                            messages = messages + AiMessage(error.message ?: "Не удалось связаться с ИИ.", false)
-                            status = "Не удалось получить ответ"
-                        } finally {
-                            busy = false
-                        }
-                    }
-                } else if (apiKey.isBlank()) {
-                    showKeySetup = true
-                }
+                val question = input
+                input = ""
+                controller.send(question)
             },
-            enabled = !busy && input.isNotBlank() && apiKey.isNotBlank(),
+            enabled = controller.ready && !controller.busy && input.isNotBlank(),
             modifier = Modifier.fillMaxWidth()
-        ) { Text(if (busy) "Думаю…" else "Отправить вопрос") }
-
-        if (apiKey.isNotBlank()) {
-            TextButton(onClick = {
-                keyDraft = ""
-                apiKey = ""
-                AiKeyVault.save(context, "")
-                showKeySetup = true
-                status = "Добавь новый API-ключ"
-            }) { Text("Изменить API-ключ", color = Color(0xFFB7C7E0)) }
+        ) {
+            Text(if (controller.busy) "Думаю…" else "Отправить")
         }
         Text(
-            "Gemini API: бесплатный лимит ограничен. Не отправляй пароли, личные данные или секретную информацию.",
+            "Модель запускается на устройстве. Запросы не отправляются в облачный ИИ.",
             color = Color(0xFF91A4C2), fontSize = 10.sp
         )
     }
