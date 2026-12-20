@@ -65,14 +65,18 @@ object BusScheduleRepository {
         unique.size
     }
 
-    fun next(context: Context, now: LocalTime = LocalTime.now()): BusInfo? {
-        if (!now.isBefore(LocalTime.of(8, 30))) return null
+    fun next(
+        context: Context,
+        now: LocalTime = LocalTime.now(),
+        latestDepartureExclusive: LocalTime = LocalTime.of(8, 30)
+    ): BusInfo? {
+        if (!now.isBefore(latestDepartureExclusive)) return null
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         // Never show yesterday's cached departure as if it were today's bus.
         if (prefs.getString(KEY_DATE, null) != LocalDate.now().toString()) return null
         val departures = readDepartures(context)
         val next = departures
-            .filter { it.second.isAfter(now) && it.second.isBefore(LocalTime.of(8, 30)) }
+            .filter { it.second.isAfter(now) && it.second.isBefore(latestDepartureExclusive) }
             .minByOrNull { it.second }
             ?: return null
         return BusInfo("№ ${next.first}", next.second.format(format), "Яндекс Расписания")
