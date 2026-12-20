@@ -134,11 +134,11 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Text("SCHOOL ASSISTANT  ·  9Д", color = Color(0xFFFFB36B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Text("Твой школьный\\nпомощник", color = Color.White, fontSize = 29.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
+                Text("Твой школьный\nпомощник", color = Color.White, fontSize = 29.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold)
                 Text("Расписание, МЭШ, автобус и ИИ — в одном месте", color = Color(0xFFD0DCEC), fontSize = 12.sp)
             }
             InfoCard("СЕГОДНЯ", ScheduleStore.status(activity))
-            AiAssistantPanel(activity)
+            DashboardOverview(activity, meshStatus, busStatus)
 
             SectionTitle("РАСПИСАНИЕ ПО ФОТО")
             Text(
