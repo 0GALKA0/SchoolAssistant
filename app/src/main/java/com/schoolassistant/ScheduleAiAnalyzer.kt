@@ -20,7 +20,14 @@ object ScheduleAiAnalyzer {
                 val parts = line.split("/", limit = 2)
                 val subject = parts.firstOrNull()?.trim().orEmpty()
                 val room = parts.getOrNull(1)?.trim().orEmpty()
-                Lesson(subject.ifBlank { "ПРОВЕРИТЬ ЯЧЕЙКУ" }, room)
+                // OCR marks an unreadable/empty numbered cell explicitly.
+                // Keep its position as a free period instead of treating it
+                // as a real lesson at 08:30.
+                if (Regex("""(?i)^ПРОВЕРИТЬ УРОК\\s+\\d+$""").matches(subject)) {
+                    Lesson("Нет урока", "")
+                } else {
+                    Lesson(subject.ifBlank { "ПРОВЕРИТЬ ЯЧЕЙКУ" }, room)
+                }
             }
             check(lessons.isNotEmpty()) {
                 "Не удалось прочитать ячейки строки 9Д. Ничего не сохранено."
