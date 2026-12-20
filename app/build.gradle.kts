@@ -46,5 +46,6 @@ dependencies {
     implementation("androidx.exifinterface:exifinterface:1.4.2")
     implementation("androidx.work:work-runtime-ktx:2.10.5")
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.18.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
