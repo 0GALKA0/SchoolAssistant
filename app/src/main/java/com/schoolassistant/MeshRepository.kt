@@ -90,7 +90,7 @@ object MeshRepository {
         }
 
     private fun normalizeClass(value: String): String =
-        value.lowercase().replace('ё', 'е').replace(Regex("[\\s\\"'«»]"), "")
+        value.lowercase().replace('ё', 'е').filter { it.isLetterOrDigit() }
 
     private fun request(path: String, token: String): Pair<Int, String> {
         val connection = (URL(API + path).openConnection() as HttpURLConnection).apply {
