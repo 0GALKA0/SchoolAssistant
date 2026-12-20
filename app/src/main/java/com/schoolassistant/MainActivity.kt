@@ -265,6 +265,67 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
     }
 }
 
+
+@Composable
+private fun DashboardOverview(activity: MainActivity, meshStatus: String, busStatus: String) {
+    val state = ScheduleStore.widgetSchedule(activity)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DashboardTile(
+                title = "СЕЙЧАС",
+                subject = state.subject,
+                detail = state.room.ifBlank { state.heading },
+                time = state.timer,
+                modifier = Modifier.weight(1f)
+            )
+            DashboardTile(
+                title = "ПОТОМ",
+                subject = state.nextSubject,
+                detail = state.nextRoom.ifBlank { state.footer },
+                time = state.nextTime,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        InfoCard(
+            "ДОМАШНИЕ ЗАДАНИЯ · СЕГОДНЯ",
+            ScheduleStore.homework(activity).ifBlank { "На сегодня заданий пока нет" }
+        )
+        InfoCard("МЭШ", meshStatus)
+        Text(
+            "Автобус: $busStatus",
+            color = Color(0xFFB9C7DF),
+            fontSize = 11.sp
+        )
+    }
+}
+
+@Composable
+private fun DashboardTile(
+    title: String,
+    subject: String,
+    detail: String,
+    time: String,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier
+            .background(
+                Brush.linearGradient(listOf(Color(0xFF24446D), Color(0xFF172943))),
+                RoundedCornerShape(22.dp)
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Text(title, color = Color(0xFFFFB36B), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Text(subject, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(detail, color = Color(0xFFD0DCEC), fontSize = 11.sp)
+        Text(time, color = Color(0xFFFFB36B), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
 @Composable
 private fun SectionTitle(text: String) {
     Text(text, color = Color(0xFFFFB36B), fontSize = 12.sp, fontWeight = FontWeight.Bold)
