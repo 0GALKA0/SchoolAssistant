@@ -111,6 +111,10 @@ object ScheduleStore {
 
     fun widgetSchedule(context: Context, now: LocalTime = LocalTime.now()): WidgetSchedule {
         val ls = lessons(context)
+        if (ls.isEmpty()) return WidgetSchedule(
+            "РАСПИСАНИЕ", "Добавь уроки", "", "—", "Пока пусто", "", "—",
+            "Открой приложение и добавь расписание"
+        )
         fun isEmptySlot(lesson: Lesson) =
             lesson.subject.equals("Нет урока", true) ||
             lesson.subject == "—" || lesson.subject.equals("Пропуск", true)
