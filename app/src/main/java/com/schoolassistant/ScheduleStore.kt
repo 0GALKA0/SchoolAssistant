@@ -111,68 +111,77 @@ object ScheduleStore {
 
     fun widgetSchedule(context: Context, now: LocalTime = LocalTime.now()): WidgetSchedule {
         val ls = lessons(context)
-        if (ls.isEmpty()) return WidgetSchedule(
-            "РАСПИСАНИЕ", "Добавь уроки", "", "—", "Пока пусто", "", "—",
-            "Открой приложение и добавь расписание"
+        fun isEmptySlot(lesson: Lesson) =
+            lesson.subject.equals("Нет урока", true) ||
+            lesson.subject == "—" || lesson.subject.equals("Пропуск", true)
+
+        val realIndices = ls.indices.filter { !isEmptySlot(ls[it]) }
+        if (realIndices.isEmpty()) return WidgetSchedule(
+            "НА СЕГОДНЯ ВСЁ", "Сегодня занятий нет", "", "✓",
+            "До завтра", "", "08:30", "Расписание свободное"
         )
 
         val starts = mutableListOf<LocalTime>()
         var start = LocalTime.of(8, 30)
         ls.indices.forEach { i ->
             starts.add(start)
-            val end = start.plusMinutes(45)
             if (i < ls.lastIndex) {
                 val pause = when (i) {
                     1 -> breakfastMinutes(context)
                     3 -> 15
                     else -> 10
                 }
-                start = end.plusMinutes(pause.toLong())
+                start = start.plusMinutes(45L + pause)
             }
         }
-
         fun roomText(lesson: Lesson) =
             if (lesson.room.isBlank()) "Кабинет не указан" else "Каб. ${lesson.room}"
         fun remaining(until: LocalTime) = Duration.between(now, until).toMinutes().coerceAtLeast(0)
+        fun nextIndex(after: Int) = realIndices.firstOrNull { it > after }
+        fun nextValues(index: Int?): Triple<String, String, String> {
+            if (index == null) return Triple("Занятия закончились", "", "—")
+            return Triple(ls[index].subject, roomText(ls[index]), starts[index].format(clockFormat))
+        }
 
         val currentIndex = ls.indices.firstOrNull { i ->
             !now.isBefore(starts[i]) && now.isBefore(starts[i].plusMinutes(45))
         }
         if (currentIndex != null) {
-            val lesson = ls[currentIndex]
-            val nextIndex = currentIndex + 1
+            val current = ls[currentIndex]
+            val upcoming = nextValues(nextIndex(currentIndex))
+            val empty = isEmptySlot(current)
             return WidgetSchedule(
-                "СЕЙЧАС · УРОК ${currentIndex + 1}",
-                lesson.subject,
-                roomText(lesson),
+                if (empty) "ОКНО · ${currentIndex + 1} УРОК" else "СЕЙЧАС · УРОК ${currentIndex + 1}",
+                if (empty) "Урока нет" else current.subject,
+                if (empty) "Свободное окно" else roomText(current),
                 "${remaining(starts[currentIndex].plusMinutes(45))} мин",
-                ls.getOrNull(nextIndex)?.subject ?: "Занятия закончились",
-                ls.getOrNull(nextIndex)?.let(::roomText) ?: "",
-                starts.getOrNull(nextIndex)?.format(clockFormat) ?: "—",
-                "Идёт урок"
+                upcoming.first, upcoming.second, upcoming.third,
+                if (empty) "Следующее занятие" else "Идёт урок"
             )
         }
 
-        val nextIndex = ls.indices.firstOrNull { now.isBefore(starts[it]) }
-        if (nextIndex != null) {
-            val previousIndex = nextIndex - 1
-            val breakLabel = when (previousIndex) {
+        val upcomingIndex = realIndices.firstOrNull { now.isBefore(starts[it]) }
+        if (upcomingIndex != null) {
+            val previousIndex = ls.indices.lastOrNull {
+                it < upcomingIndex && !now.isBefore(starts[it].plusMinutes(45))
+            }
+            val previousReal = previousIndex?.takeIf { !isEmptySlot(ls[it]) }
+            val heading = when (previousReal) {
                 1 -> "ЗАВТРАК"
                 3 -> "ОБЕД · ПЕРЕМЕНА"
-                -1 -> "ДО НАЧАЛА УРОКОВ"
-                else -> "ПЕРЕМЕНА"
+                else -> if (previousIndex != null && isEmptySlot(ls[previousIndex])) "ОКНО" else "ПЕРЕМЕНА"
             }
-            val next = ls[nextIndex]
+            val next = nextValues(upcomingIndex)
             return WidgetSchedule(
-                breakLabel,
-                "До следующего урока",
+                if (now.isBefore(starts.first())) "ДО НАЧАЛА УРОКОВ" else heading,
+                if (now.isBefore(starts.first()) && ls.firstOrNull()?.let(::isEmptySlot) == true)
+                    "Первого урока нет" else "До следующего урока",
                 "",
-                "${remaining(starts[nextIndex])} мин",
-                next.subject,
-                roomText(next),
-                starts[nextIndex].format(clockFormat),
-                if (previousIndex == 1) "После 2-го урока"
-                else if (previousIndex == 3) "После 4-го урока" else "Следующее занятие"
+                "${remaining(starts[upcomingIndex])} мин",
+                next.first, next.second, next.third,
+                if (previousReal == 1) "После 2-го урока"
+                else if (previousReal == 3) "После 4-го урока"
+                else "Следующее занятие"
             )
         }
 
