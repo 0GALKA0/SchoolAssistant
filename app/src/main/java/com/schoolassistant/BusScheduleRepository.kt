@@ -38,12 +38,11 @@ object BusScheduleRepository {
                 .replace('–', '-')
                 .replace(Regex("""\s+"""), " ")
 
-            // The stop page lists buses in both directions. Keep only routes
-            // whose destination is the Istra bus station, plus the ring route.
-            val isRingRoute = normalizedHeading.contains("кольцевой", ignoreCase = true)
-            val destination = normalizedHeading.substringAfterLast(" - ", "")
-            val goesToBusStation = destination.contains("Автостанция Истра", ignoreCase = true)
-            if (!isRingRoute && !goesToBusStation) return@forEachIndexed
+            // The stop page lists buses in both directions. Keep only entries
+            // whose heading explicitly names the Istra bus station; this also
+            // includes its ring routes without accidentally accepting other rings.
+            val goesToBusStation = normalizedHeading.contains("Автостанция Истра", ignoreCase = true)
+            if (!goesToBusStation) return@forEachIndexed
 
             val route = routeMatch.groupValues[1]
             timePattern.findAll(segment).forEach { time ->
