@@ -127,39 +127,38 @@ class SchoolWidgetProvider : AppWidgetProvider() {
                         rightHomework = homework
                     }
                     beforeSchool || previewNextDay -> {
-                        val firstLessonMissing = firstRealIndex != null && firstRealIndex > 0
                         val firstReal = firstRealIndex?.let { lessons[it] }
                         val firstRealTime = firstRealStart?.format(timeFormat) ?: "—"
-                        leftTitle = if (previewNextDay) "ЗАВТРА" else "ДО НАЧАЛА УРОКОВ"
-                        leftSubject = when {
-                            firstReal == null -> "Занятий нет"
-                            firstLessonMissing -> "Первого урока нет"
-                            previewNextDay -> "До начала занятий"
-                            else -> "Первый звонок"
+                        val nextRealIndex = firstRealIndex?.let { firstIndex ->
+                            ((firstIndex + 1) until lessons.size).firstOrNull { i ->
+                                !lessons[i].subject.equals("Нет урока", true) &&
+                                    lessons[i].subject != "—" &&
+                                    !lessons[i].subject.equals("Пропуск", true)
+                            }
                         }
-                        leftMeta = when {
-                            firstReal == null -> "Расписание свободное"
-                            firstLessonMissing -> "Следующий урок в $firstRealTime"
-                            previewNextDay -> "Первый урок в $firstRealTime"
-                            else -> "Начало в $firstRealTime"
-                        }
-                        leftTimerLabel = if (firstLessonMissing) "ДО ${firstRealIndex!! + 1} УРОКА" else "ДО УРОКА"
+                        val nextReal = nextRealIndex?.let { lessons[it] }
+                        val nextRealStart = nextRealIndex?.let { starts.getOrNull(it) }
+                        leftTitle = if (previewNextDay) "ЗАВТРА · ПЕРВЫЙ УРОК" else "ДО НАЧАЛА УРОКОВ"
+                        leftSubject = firstReal?.subject ?: "Занятий нет"
+                        leftMeta = firstReal?.let { lesson ->
+                            val room = if (lesson.room.isBlank()) "Кабинет не указан" else "Кабинет ${lesson.room}"
+                            "$room · $firstRealTime–${firstRealStart?.plusMinutes(45)?.format(timeFormat) ?: "—"}"
+                        } ?: "Расписание свободное"
+                        leftTimerLabel = if (firstRealIndex != null && firstRealIndex > 0) {
+                            "ДО ${firstRealIndex + 1} УРОКА"
+                        } else "ДО НАЧАЛА"
                         leftTimer = if (previewNextDay) firstRealTime else firstRealStart?.let {
                             "${java.time.Duration.between(now, it).toMinutes().coerceAtLeast(0)} мин"
                         } ?: "—"
-                        rightTitle = when (firstRealIndex) {
-                            null -> "СЕГОДНЯ НЕТ УРОКОВ"
-                            0 -> "ПЕРВЫЙ УРОК"
-                            else -> "ПЕРВЫЙ УРОК ДНЯ · ${firstRealIndex + 1}"
-                        }
-                        rightSubject = firstReal?.subject ?: "Сегодня занятий нет"
-                        rightMeta = firstReal?.let { lesson ->
-                            val lessonStart = starts.getOrNull(firstRealIndex!!) ?: LocalTime.of(8, 30)
-                            val room = if (lesson.room.isBlank()) " · Кабинет не указан" else " · Кабинет ${lesson.room}"
-                            "${lessonStart.format(timeFormat)}–${lessonStart.plusMinutes(45).format(timeFormat)}$room"
+                        rightTitle = if (nextReal == null) "ДОМАШНЕЕ ЗАДАНИЕ" else "СЛЕДУЮЩИЙ УРОК"
+                        rightSubject = nextReal?.subject ?: if (firstReal == null) "Сегодня занятий нет" else "Других уроков сегодня нет"
+                        rightMeta = nextReal?.let { lesson ->
+                            val lessonStart = nextRealStart ?: LocalTime.of(8, 30)
+                            val room = if (lesson.room.isBlank()) "Кабинет не указан" else "Кабинет ${lesson.room}"
+                            "$room · ${lessonStart.format(timeFormat)}–${lessonStart.plusMinutes(45).format(timeFormat)}"
                         } ?: ""
                         rightHomeworkLabel = "ДОМАШНЕЕ ЗАДАНИЕ"
-                        rightHomework = homeworkFor(firstReal?.subject)
+                        rightHomework = homeworkFor(nextReal?.subject ?: firstReal?.subject)
                     }
                     currentNumber != null -> {
                         val index = currentNumber - 1
