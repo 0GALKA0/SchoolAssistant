@@ -52,9 +52,8 @@
                 android:text="Предмет"
                 android:textColor="#FFFFFFFF"
                 android:textStyle="bold"
-                android:textSize="16sp"
-                android:maxLines="2"
-                android:ellipsize="end" />
+                android:textSize="14sp"
+                android:maxLines="3" />
 
             <TextView
                 android:id="@+id/widget_left_meta"
