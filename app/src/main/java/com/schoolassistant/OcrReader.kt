@@ -96,7 +96,7 @@ object OcrReader {
         if (hocr.isBlank()) return ""
         val document = Jsoup.parse(hocr)
         val words = document.select("span.ocrx_word").mapNotNull { element ->
-            val match = Regex("""bbox\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)""")
+            val match = Regex("""bbox\s+(\d+)\\s+(\d+)\\s+(\d+)\\s+(\d+)""")
                 .find(element.attr("title")) ?: return@mapNotNull null
             val nums = match.groupValues.drop(1).mapNotNull(String::toIntOrNull)
             if (nums.size != 4) return@mapNotNull null
