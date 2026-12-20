@@ -46,11 +46,13 @@ object ScheduleAiAnalyzer {
             // the 614 MB model file: normal timetable photos should not need Qwen at all.
             if (ocrText.startsWith("OCR_9D_ROW:")) {
                 val direct = parseOcrRow(ocrText.substringAfter("OCR_9D_ROW:").trim())
-                if (direct.isNotEmpty()) {
-                    lastReport = "ИИ не запускался; модель не загружалась; строка 9Д разобрана локально"
-                    return@withLock direct
+                check(direct.isNotEmpty()) {
+                    "Не удалось разобрать отдельные ячейки строки 9Д. Ничего не сохранено — проверь фото или исправь ячейки вручную."
                 }
+                lastReport = "Обработка по отдельным ячейкам; ИИ не запускался; модель 614 МБ не загружалась"
+                return@withLock direct
             }
+            error("Строка 9Д не выделена. Автоматическое угадывание отключено: выбери фото, где видна вся таблица, или введи уроки вручную.")
 
             val model = File(appContext.filesDir, MODEL_FILE)
             if (!model.exists() || model.length() != EXPECTED_MODEL_BYTES) {
