@@ -200,7 +200,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                             if (clean.isBlank()) null else {
                                 // Accept numbered manual entries:
                                 // "1. Геометрия | 36" and the older "Геометрия / 36".
-                                val withoutNumber = clean.replace(Regex("""^\\s*\\d+\\s*[.)]\\s*"""), "")
+                                val withoutNumber = clean.replace(Regex("""^\s*\d+\s*[.)]\s*"""), "")
                                 val parts = when {
                                     withoutNumber.contains("|") -> withoutNumber.split("|", limit = 2)
                                     withoutNumber.contains("/") -> withoutNumber.split("/", limit = 2)
