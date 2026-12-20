@@ -198,12 +198,20 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
                         val lessons = schedule.lines().mapNotNull { line ->
                             val clean = line.trim()
                             if (clean.isBlank()) null else {
-                                val parts = clean.split("/", limit = 2)
+                                // Accept numbered manual entries:
+                                // "1. Геометрия | 36" and the older "Геометрия / 36".
+                                val withoutNumber = clean.replace(Regex("""^\\s*\\d+\\s*[.)]\\s*"""), "")
+                                val parts = when {
+                                    withoutNumber.contains("|") -> withoutNumber.split("|", limit = 2)
+                                    withoutNumber.contains("/") -> withoutNumber.split("/", limit = 2)
+                                    else -> listOf(withoutNumber)
+                                }
                                 val subject = parts[0].trim()
+                                val room = parts.getOrElse(1) { "" }.trim()
                                 if (subject.equals("нет урока", ignoreCase = true) ||
                                     subject == "—" || subject.equals("пропуск", ignoreCase = true)
                                 ) Lesson("Нет урока", "")
-                                else Lesson(subject, parts.getOrElse(1) { "" }.trim())
+                                else Lesson(subject, room)
                             }
                         }
                         ScheduleStore.saveLessons(activity, lessons, scheduleDate)
