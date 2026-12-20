@@ -71,10 +71,10 @@ object OcrReader {
                 // prevent hOCR from finding the exact "9Д" label; let the schedule parser
                 // make a best-effort extraction and show the result for manual review.
                 val plain = bestPlain.trim()
-                if (plain.isNotBlank()) return@withContext "OCR_FULL_TABLE\\n" + plain
+                if (plain.isNotBlank()) return@withContext "OCR_FULL_TABLE: " + plain
                 error("Текст на фотографии не распознан. Сними расписание прямо сверху, без бликов, чтобы таблица целиком попадала в кадр.")
             }
-            "OCR_9D_ROW\\n" + column
+            "OCR_9D_ROW: " + column
         } finally {
             api.recycle()
             bitmap.recycle()
