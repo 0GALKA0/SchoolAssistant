@@ -1,126 +1,104 @@
 package com.schoolassistant
 
 import android.app.Activity
-import android.content.ActivityNotFoundException
-import android.content.Intent
 import android.graphics.Color
-import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.TextView
-import java.net.HttpURLConnection
-import java.net.URL
-import java.net.URLEncoder
-import java.util.UUID
-import org.json.JSONObject
+import android.net.Uri
 
+/**
+ * Login stays inside the app. The official MySchool portal performs the ESIA
+ * flow; the app only captures its own API bearer header after the portal has
+ * completed login. Passwords and one-time codes are never read by this app.
+ */
 class MeshLoginActivity : Activity() {
     private lateinit var status: TextView
-    private var expectedState: String = ""
-    private var exchanging = false
+    private lateinit var webView: WebView
+    private var connected = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        title = "Вход в Мою школу"
-        expectedState = getSharedPreferences("mesh_auth", MODE_PRIVATE)
-            .getString("oauth_state", null) ?: UUID.randomUUID().toString()
+        title = "Подключение МЭШ"
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(16, 27, 53))
-            setPadding(24, 24, 24, 24)
+            setBackgroundColor(Color.rgb(12, 25, 47))
+            setPadding(12, 12, 12, 12)
         }
         status = TextView(this).apply {
-            text = "Сейчас откроется Яндекс Браузер. На официальной странице выбери вход через Госуслуги. Пароль вводи только на сайте Госуслуг."
+            text = "Войди на официальном портале «Моя школа» через Госуслуги. Пароль и коды вводи только на странице Госуслуг."
             setTextColor(Color.WHITE)
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setPadding(8, 8, 8, 24)
+            textSize = 14f
+            setPadding(8, 8, 8, 12)
         }
+        val progress = ProgressBar(this).apply { isIndeterminate = true }
         root.addView(status, LinearLayout.LayoutParams(-1, -2))
-        root.addView(Button(this).apply {
-            text = "Открыть авторизацию в Яндекс Браузере"
-            setOnClickListener { openYandexAuth() }
-        }, LinearLayout.LayoutParams(-1, -2))
+        root.addView(progress, LinearLayout.LayoutParams(-1, 5))
+        webView = WebView(this)
+        root.addView(webView, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(Button(this).apply {
             text = "Закрыть"
             setOnClickListener { finish() }
         }, LinearLayout.LayoutParams(-1, -2))
         setContentView(root)
-        val callback = intent?.data
-        if (callback != null && callback.scheme == "dnevnik-mes") handleCallback(callback)
-        else openYandexAuth()
-    }
 
-    private fun openYandexAuth() {
-        expectedState = UUID.randomUUID().toString()
-        getSharedPreferences("mesh_auth", MODE_PRIVATE).edit().putString("oauth_state", expectedState).apply()
-        val redirect = URLEncoder.encode("dnevnik-mes://authRegionRedirect", "UTF-8")
-        val state = URLEncoder.encode(expectedState, "UTF-8")
-        val authUrl = "https://authedu.mosreg.ru/v3/auth/esia/login?redirect_url=$redirect&state=$state"
-        val yandexIntent = Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)).apply { setPackage("com.yandex.browser") }
-        try {
-            startActivity(yandexIntent)
-            status.text = "Авторизация открыта в Яндекс Браузере. Заверши вход через Госуслуги — после возврата сюда приложение подключится автоматически."
-        } catch (_: ActivityNotFoundException) {
-            try {
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(authUrl)), "Открой через Яндекс Браузер"))
-                status.text = "Яндекс Браузер не найден. Выбери его в списке браузеров."
-            } catch (error: Exception) {
-                status.text = "Не удалось открыть браузер: ${error.message ?: "проверь, установлен ли Яндекс Браузер"}"
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true)
+        webView.settings.javaScriptEnabled = true
+        webView.settings.domStorageEnabled = true
+        webView.settings.javaScriptCanOpenWindowsAutomatically = true
+        webView.settings.setSupportMultipleWindows(true)
+        webView.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = false
+
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
+                val uri = request?.url ?: return null
+                if (uri.host.equals("authedu.mosreg.ru", true) && uri.path.orEmpty().startsWith("/api/")) {
+                    val headers = request.requestHeaders
+                    val token = headers.entries.firstOrNull {
+                        it.key.equals("auth-token", true) || it.key.equals("authorization", true)
+                    }?.value.orEmpty().removePrefix("Bearer ").trim()
+                    val profileId = headers.entries.firstOrNull { it.key.equals("profile-id", true) }?.value.orEmpty()
+                    if (token.isNotBlank() && !connected) {
+                        connected = true
+                        TokenVault.save(this@MeshLoginActivity, token, profileId = profileId)
+                        runOnUiThread {
+                            status.text = "Сессия МЭШ получена. Подключение завершено."
+                            setResult(RESULT_OK)
+                            finish()
+                        }
+                    }
+                }
+                return null
+            }
+
+            override fun onPageFinished(view: WebView?, url: String?) {
+                super.onPageFinished(view, url)
+                if (!connected) status.text =
+                    "Открылся портал «Моя школа». Заверши вход через Госуслуги и дождись возврата в дневник."
             }
         }
+        webView.loadUrl("https://authedu.mosreg.ru/50/")
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        intent.data?.let { handleCallback(it) }
+    override fun onBackPressed() {
+        if (::webView.isInitialized && webView.canGoBack()) webView.goBack() else super.onBackPressed()
     }
 
-    private fun handleCallback(uri: Uri) {
-        if (exchanging) return
-        exchanging = true
-        val code = uri.getQueryParameter("code").orEmpty()
-        val state = uri.getQueryParameter("state").orEmpty()
-        if (code.isBlank() || state != expectedState) {
-            exchanging = false
-            status.text = "Возврат после Госуслуг не подтверждён. Нажми кнопку и повтори вход."
-            return
+    override fun onDestroy() {
+        if (::webView.isInitialized) {
+            webView.stopLoading()
+            webView.destroy()
         }
-        status.text = "Госуслуги подтвердили вход. Получаю сессию «Моей школы»…"
-        Thread {
-            try {
-                val address = "https://authedu.mosreg.ru/v3/auth/token?code=" + URLEncoder.encode(code, "UTF-8") + "&state=" + URLEncoder.encode(state, "UTF-8")
-                val connection = (URL(address).openConnection() as HttpURLConnection).apply {
-                    requestMethod = "GET"
-                    connectTimeout = 15000
-                    readTimeout = 20000
-                    setRequestProperty("Accept", "application/json")
-                    setRequestProperty("Referer", "https://myschool.mosreg.ru/")
-                }
-                val response = try {
-                    val statusCode = connection.responseCode
-                    val stream = if (statusCode in 200..299) connection.inputStream else connection.errorStream
-                    val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-                    check(statusCode in 200..299) { "Портал не выдал токен (HTTP $statusCode)" }
-                    body
-                } finally { connection.disconnect() }
-                val json = JSONObject(response)
-                val token = json.optString("token").ifBlank { json.optString("access_token") }
-                val refresh = json.optString("refresh_token")
-                check(token.isNotBlank()) { "В ответе портала нет токена доступа" }
-                TokenVault.save(this, token, refresh)
-                getSharedPreferences("mesh_auth", MODE_PRIVATE).edit().remove("oauth_state").apply()
-                runOnUiThread { setResult(RESULT_OK); finish() }
-            } catch (error: Exception) {
-                runOnUiThread {
-                    exchanging = false
-                    status.text = "Не удалось завершить подключение: ${error.message ?: "ошибка обмена токена"}. Попробуй войти ещё раз."
-                }
-            }
-        }.start()
+        super.onDestroy()
     }
 }
