@@ -87,89 +87,82 @@ object OcrReader {
     private fun normalize(value: String) =
         value.lowercase().replace('ё', 'е').replace(Regex("[^0-9а-я]"), "")
 
+    /**
+     * Расписание устроено как таблица: класс указан слева в строке,
+     * номера уроков идут сверху по горизонтали. Поэтому выбираем всю
+     * горизонтальную полосу строки 9Д, а не вертикальную колонку.
+     */
     private fun extractClassColumn(hocr: String, target: String): String {
         if (hocr.isBlank()) return ""
         val document = Jsoup.parse(hocr)
         val words = document.select("span.ocrx_word").mapNotNull { element ->
-            val title = element.attr("title")
-            val match = Regex("""bbox\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)""").find(title)
-                ?: return@mapNotNull null
+            val match = Regex("""bbox\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)\\s+(\\d+)""")
+                .find(element.attr("title")) ?: return@mapNotNull null
             val nums = match.groupValues.drop(1).mapNotNull(String::toIntOrNull)
             if (nums.size != 4) return@mapNotNull null
-            val text = element.text().trim()
-            if (text.isBlank()) return@mapNotNull null
-            Word(nums[0], nums[1], nums[2], nums[3], text)
+            val value = element.text().trim()
+            if (value.isBlank()) return@mapNotNull null
+            Word(nums[0], nums[1], nums[2], nums[3], value)
         }
         if (words.isEmpty()) return ""
 
-        // hOCR coordinates are in image pixels. Group by actual vertical overlap,
-        // not by a fixed 18px threshold (which breaks on high-resolution photos).
         val lines = mutableListOf<MutableList<Word>>()
         words.sortedBy { it.centerY }.forEach { word ->
-            val line = lines.minByOrNull { group ->
-                val medianY = group.map { it.centerY }.sorted()[group.size / 2]
-                kotlin.math.abs(medianY - word.centerY)
+            val matching = lines.minByOrNull { line ->
+                kotlin.math.abs(line.map { it.centerY }.sorted()[line.size / 2] - word.centerY)
             }
-            if (line != null) {
-                val medianY = line.map { it.centerY }.sorted()[line.size / 2]
-                val tolerance = max(12f, max(word.height, line.maxOf { it.height }) * 0.7f).toInt()
-                if (kotlin.math.abs(medianY - word.centerY) <= tolerance) {
-                    line.add(word)
-                } else {
-                    lines.add(mutableListOf(word))
-                }
-            } else lines.add(mutableListOf(word))
+            if (matching == null) {
+                lines.add(mutableListOf(word))
+            } else {
+                val center = matching.map { it.centerY }.sorted()[matching.size / 2]
+                val tolerance = max(10f, max(word.height, matching.maxOf { it.height }) * 0.65f).toInt()
+                if (kotlin.math.abs(center - word.centerY) <= tolerance) matching.add(word)
+                else lines.add(mutableListOf(word))
+            }
         }
         val sortedLines = lines.map { it.sortedBy(Word::left) }.sortedBy { it.minOf(Word::top) }
 
-        var headerIndex = -1
-        var targetX = -1
-        var header: List<Word> = emptyList()
+        data class ClassMark(val y: Int, val x: Int, val lineIndex: Int)
+        val marks = mutableListOf<ClassMark>()
+        var targetMark: ClassMark? = null
         for ((lineIndex, line) in sortedLines.withIndex()) {
             for (i in line.indices) {
-                val single = normalize(line[i].text)
-                if (single == target) {
-                    headerIndex = lineIndex
-                    targetX = line[i].centerX
-                    header = line
-                    break
+                val one = normalize(line[i].text)
+                val pair = if (i < line.lastIndex) normalize(line[i].text + line[i + 1].text) else ""
+                val match = one == target || pair == target
+                if (match) {
+                    val lastIndex = if (one == target) i else i + 1
+                    val mark = ClassMark(
+                        line.drop(i).take(lastIndex - i + 1).map { it.centerY }.average().toInt(),
+                        line.drop(i).take(lastIndex - i + 1).map { it.centerX }.average().toInt(),
+                        lineIndex
+                    )
+                    targetMark = mark
                 }
-                if (i < line.lastIndex) {
-                    val gap = line[i + 1].left - line[i].right
-                    val combined = normalize(line[i].text + line[i + 1].text)
-                    if (combined == target && gap < max(100, line[i].height * 5)) {
-                        headerIndex = lineIndex
-                        targetX = (line[i].centerX + line[i + 1].centerX) / 2
-                        header = line
-                        break
-                    }
+                val token = one
+                if (Regex("""\\d{1,2}[а-я]""").matches(token)) {
+                    marks.add(ClassMark(line[i].centerY, line[i].centerX, lineIndex))
                 }
             }
-            if (headerIndex >= 0) break
         }
-        if (headerIndex < 0) return ""
+        val targetRow = targetMark ?: return ""
+        val otherRows = marks.filter { it.lineIndex != targetRow.lineIndex }
+            .map { it.y }.distinct().sorted()
+        val previous = otherRows.filter { it < targetRow.y }.maxOrNull()
+        val next = otherRows.filter { it > targetRow.y }.minOrNull()
+        val lineHeight = sortedLines[targetRow.lineIndex].maxOfOrNull(Word::height) ?: 24
+        val top = previous?.let { (it + targetRow.y) / 2 } ?: targetRow.y - lineHeight * 2
+        val bottom = next?.let { (it + targetRow.y) / 2 } ?: targetRow.y + lineHeight * 2
 
-        // Find adjacent class headers on the same header row. The midpoints
-        // between class labels form robust column boundaries.
-        val classCenters = header.mapNotNull { word ->
-            val token = normalize(word.text)
-            if (Regex("""\d{1,2}[а-я]""").matches(token)) word.centerX else null
-        }.distinct().sorted()
-        val previous = classCenters.filter { it < targetX }.maxOrNull()
-        val next = classCenters.filter { it > targetX }.minOrNull()
-        val headerHeight = header.maxOfOrNull(Word::height) ?: 24
-        val leftBound = previous?.let { (it + targetX) / 2 } ?: (targetX - headerHeight * 9)
-        val rightBound = next?.let { (it + targetX) / 2 } ?: (targetX + headerHeight * 9)
-
-        return sortedLines.withIndex()
-            .filter { it.index != headerIndex }
-            .mapNotNull { (_, line) ->
-                val selected = line.filter { it.centerX >= leftBound && it.centerX <= rightBound }
-                    .sortedBy(Word::left)
-                selected.takeIf { it.isNotEmpty() }?.joinToString(" ") { it.text }
-                    ?.takeIf { value -> value.any(Char::isLetterOrDigit) }
-            }
-            .joinToString("\n")
+        // Collect all cells to the right of the 9Д label within this class row.
+        return words.asSequence()
+            .filter { it.centerY in top..bottom && it.centerX > targetRow.x + lineHeight / 2 }
+            .sortedWith(compareBy<Word> { it.centerY }.thenBy { it.left })
+            .groupBy { word -> (word.centerY - top) / max(1, lineHeight) }
+            .toSortedMap()
+            .values
+            .joinToString(" ") { row -> row.joinToString(" ") { it.text } }
+            .replace(Regex("""\\s+"""), " ")
             .trim()
     }
 
