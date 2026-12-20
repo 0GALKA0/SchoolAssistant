@@ -81,15 +81,7 @@ object OcrReader {
                 return@withContext "OCR_9D_ROW: " + bestColumn
             }
 
-            // Keep the full-table fallback for difficult photos, but never pretend
-            // that a missing 9Д row was successfully extracted.
-            val fallbackBitmap = lastBitmap ?: prepareForOcr(source, 0)
-            api.setImage(fallbackBitmap)
-            api.setPageSegMode(TessBaseAPI.PageSegMode.PSM_AUTO)
-            val plain = api.getUTF8Text().orEmpty().trim()
-            source.recycle()
-            if (plain.isNotBlank()) return@withContext "OCR_FULL_TABLE: " + plain
-            error("Не удалось найти строку 9Д. Проверь, чтобы вся таблица была в кадре, текст был резким, а фотография снята прямо сверху.")
+            error("Не удалось точно выделить строку 9Д и её ячейки. Ничего не сохранено: проверь фото или введи уроки вручную.")
         } finally {
             api.recycle()
             lastBitmap?.recycle()
