@@ -61,7 +61,7 @@ private fun SchoolAssistantScreen(activity: MainActivity) {
         if (uri != null) {
             scope.launch {
                 busy = true
-                notice = "Распознаю фото. При первом запуске загружается русский модуль OCR…"
+                notice = "Сначала распознаю фото, затем локальный ИИ Qwen разберёт строку 9Д. При первом запуске модели ИИ может понадобиться загрузка около 614 МБ…"
                 try {
                     val raw = OcrReader.recognize(activity, uri)
                     notice = "Фото распознано. Локальный ИИ анализирует таблицу и ищет класс 9Д…"
